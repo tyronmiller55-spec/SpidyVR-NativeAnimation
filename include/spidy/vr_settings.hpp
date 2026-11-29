@@ -324,7 +324,7 @@ struct Values {
     // from before it gets RUN CURVE on and EARLY JUMP QUICK TAP once (the
     // user: "movement fixes will be defaults"); after that the player's own
     // choice stands. Not a row. movement_defaults.
-    int movementDefaults = 27; // movementDefaultsRevision: a new file has seen them
+    int movementDefaults = 29; // movementDefaultsRevision: a new file has seen them
     // SOFT LANDING (the tab's SOFT LANDING; Swing::allowSoftLanding,
     // run_update::softLandVertical): a fall the swing flies, with no web
     // holding, eases to 9 m/s down over its last 3 m (or 0.35 s), its speed
@@ -405,6 +405,41 @@ struct Values {
     // roll or landing - while the view stays level. Its latch, where the lock is not live, no longer re-latches
     // on a fast dive's one-metre test or onto the crown's yaw looking up. Off: LEVEL as beta3o.
     bool levelHeadLock = true;
+    // BODY FOLLOWS VIEW (0.8.7-na-beta3q, settings revision 28; the owner, Nov 27 t158u: "the player NEVER is looking
+    // behind the body", and his answer "Build body follows view"; body_follow.hpp): with HYBRID and HEADSET FIRST, while
+    // the animation has him, the hero is brought round onto where you look by the game's own walk-stick turn once the
+    // view is past BODY FOLLOW SOFT (body_follow_soft_deg, 60) for body_follow_soft_ms (400), or past
+    // body_follow_hard_deg (100) at once; it never gives up (a blocker makes it wait), the left stick wins, and other
+    // turns go first. Where the game cannot turn him yet (a locked or midair animation, a fight), the drawn body (the
+    // pose only) is turned about the head so his torso is never more than 90 degrees off the view, merged with the
+    // landing body's turn. Never on a wall, in Showtime or in SpidyVR's air; the view is never written. Off: beta3p.
+    bool bodyFollowsView = true;
+    // BODY FOLLOW IN FIGHTS (body_follow_fights, off): the hard catch may turn him during a fight's 3 s tail too (a
+    // punch track, a dodge and the leg stick still go first). Off: in a fight he waits, the drawn body catches.
+    bool bodyFollowFights = false;
+    int bodyFollowSoftDeg = 60, bodyFollowSoftMs = 400, bodyFollowHardDeg = 100;
+    // VIEW JUMP LOG (0.8.7-na-beta3q, settings revision 28; the owner, Nov 27 t157u "hunt down the view jumps", and his
+    // answer "Add the view jump log"; view_step.hpp): logging only. Every frame, the shown view's change that neither the
+    // headset nor what the view sits on (the rig, the animated head) made; over 2 cm or 1 degree it is logged with its
+    // cause ('view jump: ...', at most 8 lines a second, and a once-a-second count). No feel change. Off: no lines.
+    bool viewJumpLog = true;
+    // SMOOTH VIEW HANDOFF (0.8.7-na-beta3q, settings revision 28; the owner's answer t158s981 "Build smooth view handoff
+    // with comfort cap"; plan handoff-blend-1127.md O1 + O4; view_step.hpp): one offset on the shown view that always
+    // decays - a critically damped spring settling in smooth_view_handoff_ms (300; 100-1000), never faster than
+    // smooth_view_handoff_speed_cm_s (150 cm/s; 20-1000), seeded on a switch with the old view's velocity - and a comfort
+    // cap: while a handoff is under way (a blend, a switch's first 0.6 s, a latch, reseat, guard, snap or place) at most
+    // smooth_view_cap_mm (20 mm; 5-200) and smooth_view_cap_cdeg (100 = 1 degree; 25-1000) of motion your head didn't
+    // make reach the eyes in a frame. Outside a handoff nothing is capped (the air is SpidyVR's). Never writes view yaw
+    // (the offset is on the eyes drawn, not the heading). Off: the view as beta3p.
+    bool smoothViewHandoff = true;
+    int smoothViewHandoffMs = 300, smoothViewHandoffSpeedCmS = 150, smoothViewCapMm = 20, smoothViewCapCdeg = 100;
+    // UNIFIED HANDOFF (0.8.7-na-beta3s, settings revision 29; the owner, Nov 28 t67u;
+    // plan docs/plans/handoff-rework.md; unified_handoff.hpp): pre-pose the incoming body to the
+    // headset's position, heading and velocity, swap authority in one frame, inject momentum on
+    // the next, and release within a few frames. Never writes view yaw. On, the classic view-hiding
+    // stack (landing snap, place, glides, takeover blends, the comfort cap on a switch) is idle.
+    // Off equals beta3r. Default: on.
+    bool unifiedHandoff = true;
     // SMOOTHING (the tab's SMOOTHING; Off|Low|Medium|High|Max, default Off):
     // ease the view toward the headset's look. Translation stays current, so
     // leaning and travel do not trail. Not a Settings / Command field.
@@ -508,6 +543,16 @@ struct Values {
     // How much speed a fast one-hand web yank adds, percent (the tab's SINGLE
     // HAND YANK STRENGTH; Swing::singleHandYankStrength): 100 as before.
     int singleHandYankPercent = 100;
+    // Cutscenes and story moments in first person (the tab's CUTSCENES: FIRST
+    // PERSON; the launcher's First-person cutscenes, game_fp.hpp): the headset
+    // is inside the head of the character a scene plays, round you. Off (GAME
+    // SCREEN, the default), a scene plays on the game screen ahead.
+    bool firstPersonCutscenes = false;
+    // COMFORT VIGNETTE (comfort_vignette.hpp): the edge of the view darkens
+    // while the game moves you fast or turns you, against motion sickness. 0
+    // OFF (the default: as before), 1 LOW, 2 MEDIUM, 3 HIGH. The first-time
+    // setup starts a new player on LOW.
+    int comfortVignette = 0;
     // CAMERA MOTION (the user, November 11 22:59: "Native Animation is moving
     // too much for players, and leveling steals all of the feeling. We need to
     // let the player dial that stuff in"; camera_motion.hpp). While the
@@ -1486,6 +1531,11 @@ enum class Item : uint8_t {
     animatedPunchFists,
     // WEB IN HAND (revision 24, beta3i). (THICK SWING LINE was removed in beta3n, owner t141u.)
     webHoldInHand,
+    // PLAY STYLE / CUTSCENES / COMFORT VIGNETTE (official 0.8.8). Appended so existing NA item
+    // values do not shift. Played from the ini by name, not by enum index.
+    playStyle,
+    cutscenes,
+    comfortVignette,
     // NA HELP (beta polish M5, na_help.hpp): the NA · HELP tab's pages, one item for all of them (a page has no
     // value: one choice, READ). Its rows are the catalog's last.
     helpPage,
@@ -1520,8 +1570,9 @@ struct Row {
     Place place{};
 };
 // Stable row/setting numbers; categories below determine presentation order.
-// The catalog: the settings' rows (242), then NA HELP's pages.
-inline constexpr size_t settingRowCount = 242;
+// The catalog: the settings' rows (245, including official 0.8.8's PLAY STYLE, CUTSCENES and
+// COMFORT VIGNETTE), then NA HELP's pages.
+inline constexpr size_t settingRowCount = 245;
 inline constexpr size_t rowTotal = settingRowCount + na_help::pageCount;
 const std::array<Row, rowTotal>& rows();
 const Row* rowFor(Item);
@@ -1587,8 +1638,86 @@ std::string tabOnlyText(const Values&);
 // The values with what such text holds, sanitized. A line with an unknown
 // key, or whose value is no whole number, is passed over.
 Values withTabOnly(Values, std::string_view text);
+
+// The gameplay presets (docs/GAMEPLAY-PRESETS.md): the launcher's built-in
+// profiles Arcade, Balanced and Pro, and the tab's PLAY STYLE. Each sets every
+// gameplay setting, by its profile key (launcher_profile.hpp's
+// profileSettings), to one value; the personal setup (turning, the web
+// button, seated play, haptics, the HUD, cutscenes...) stays as it is. Open-air
+// webs hold in Arcade and Balanced; only Pro's webs need something to hold.
+inline constexpr size_t presetCount = 3;
+inline constexpr const char* presetNames[presetCount] = {"Arcade", "Balanced", "Pro"};
+struct PresetSetting {
+    std::string_view key;
+    std::array<int, presetCount> values; // Arcade, Balanced, Pro
+};
+inline constexpr PresetSetting gameplayPresetSettings[] = {
+    {"arcade_webs", {1, 0, 0}},
+    {"aim_markers", {1, 1, 0}},
+    {"air_webs", {1, 1, 0}},
+    {"smart_anchor", {0, 0, 0}},
+    {"web_range_m", {150, 100, 100}},
+    {"web_speed", {0, 3, 3}},
+    {"swing_speed", {32, 40, 56}},
+    {"weight", {80, 125, 200}},
+    {"elastic_web", {2, 1, 0}},
+    {"soft_release", {2, 1, 0}},
+    {"swing_assist", {1, 1, 0}},
+    {"web_slingshot", {0, 1, 1}},
+    {"slingshot_speed", {40, 55, 80}},
+    {"better_climbing", {1, 1, 1}},
+    {"single_hand_yank_percent", {150, 125, 150}},
+    {"two_hand_zip", {0, 1, 1}},
+    {"rope_steering", {0, 1, 1}},
+    {"flips", {0, 0, 0}},
+    {"controlled_flips", {0, 1, 0}},
+    {"flip_speed", {180, 240, 300}},
+    {"hand_climb", {0, 0, 1}},
+    {"joystick_wall_run_camera", {1, 1, 0}},
+    {"wall_run_camera_tilt", {0, 1, 1}},
+    {"half_punch_damage", {0, 0, 0}},
+    {"web_tie", {0, 1, 1}},
+    {"native_run", {1, 1, 1}},
+    {"air_slingshot", {0, 0, 1}},
+    {"dodge_tumble", {0, 0, 1}},
+    {"run_curve", {1, 0, 0}},
+    {"native_run_at_percent", {70, 70, 80}},
+    {"running_leap", {0, 1, 1}},
+    {"early_jump", {1, 1, 0}},
+    {"soft_landing", {1, 1, 0}},
+    {"spidy_run", {0, 1, 1}},
+    {"spidy_run_from_standing", {0, 0, 1}},
+    {"web_landing_smooth", {1, 1, 1}},
+    {"web_landing_impact_speed", {24, 24, 24}},
+    {"steady_states", {1, 1, 1}},
+    {"combat_responsive", {1, 1, 1}},
+    {"spidy_run_jump", {1, 1, 1}},
+    {"web_lines", {0, 1, 1}},
+    {"realistic_flips", {0, 0, 1}},
+    {"rotation_strength", {25, 50, 25}},
+    {"rotation_speed", {240, 240, 360}},
+    {"flight_speed_min", {8, 8, 8}},
+    {"swing_momentum", {0, 0, 1}},
+    {"rotation_response_ms", {750, 500, 200}},
+    {"hand_momentum", {100, 100, 100}},
+    {"angular_drag_ms", {500, 1500, 1500}},
+    {"hand_speed_min_cm", {200, 200, 100}},
+    {"air_rotation_brake", {1, 1, 1}},
+    {"flips_in_combat", {0, 0, 0}},
+};
+// The preset a new player starts from in the first-time setup: BALANCED.
+inline constexpr size_t recommendedPreset = 1;
+// The values with every gameplay setting at the preset's (sanitized); the
+// values unchanged for a preset past the last.
+Values withPreset(Values, size_t preset);
+// The preset whose every gameplay setting the values hold, or -1 for none
+// (the tab's CUSTOM).
+int presetOf(const Values&);
+// Whether the values hold a setting of that profile key (all the presets'
+// keys do): what tests check the table against.
+bool presetKnows(std::string_view key);
 // The movement defaults' revision (Values::movementDefaults) this build has.
-inline constexpr int movementDefaultsRevision = 27;
+inline constexpr int movementDefaultsRevision = 29;
 // November 12 movement cleanup: a settings file (that text) older than
 // movementDefaultsRevision gets the new movement defaults once - RUN CURVE
 // on, EARLY JUMP at least QUICK TAP - and is marked as having seen them; a

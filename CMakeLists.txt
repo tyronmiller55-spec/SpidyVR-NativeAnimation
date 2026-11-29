@@ -1,8 +1,9 @@
 cmake_minimum_required(VERSION 3.24)
-project(Spidy VERSION 0.8.7 LANGUAGES C CXX)
-# The version players see (the launcher, the log's build line, the modules' version strings): the NA beta of
-# 0.8.7 (beta polish D8). The numbers stay 0.8.7 for the update check and the version resource.
-set(SPIDY_VERSION_LABEL "${PROJECT_VERSION}-na-beta3p")
+project(Spidy VERSION 0.8.8 LANGUAGES C CXX)
+# The version players see (the launcher, the log's build line, the modules' version strings): Native
+# Animation Beta 4 of official 0.8.8. The numbers stay 0.8.8 so the launcher's update check does not
+# offer official 0.8.8 as an update.
+set(SPIDY_VERSION_LABEL "${PROJECT_VERSION}-na-beta4")
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -41,7 +42,7 @@ add_library(spidy_core src/swing.cpp src/web_grab.cpp src/web_tie.cpp src/web_li
             src/web_visual.cpp src/body_ik.cpp src/punch.cpp src/shooter.cpp src/vr_settings.cpp
             src/body_calibration.cpp src/overlay_text.cpp src/slow_motion.cpp src/web_strike.cpp
             src/impact_sound.cpp src/prompt_buttons.cpp src/gadget_wheel.cpp src/spider_sense.cpp src/phone.cpp
-            src/body_haptics.cpp src/tech_marks.cpp src/crime_run.cpp)
+            src/body_haptics.cpp src/tech_marks.cpp src/vr_texts.cpp src/crime_run.cpp)
 target_include_directories(spidy_core PUBLIC include)
 if(MSVC)
   target_compile_options(spidy_core PRIVATE /W4 /permissive-)
@@ -135,6 +136,15 @@ add_test(NAME grip_jump COMMAND spidy_grip_jump_tests)
 add_executable(spidy_level_head_lock_tests tests/level_head_lock_tests.cpp)
 target_link_libraries(spidy_level_head_lock_tests PRIVATE spidy_core)
 add_test(NAME level_head_lock COMMAND spidy_level_head_lock_tests)
+add_executable(spidy_body_follow_tests tests/body_follow_tests.cpp)
+target_link_libraries(spidy_body_follow_tests PRIVATE spidy_core)
+add_test(NAME body_follow COMMAND spidy_body_follow_tests)
+add_executable(spidy_view_step_tests tests/view_step_tests.cpp)
+target_link_libraries(spidy_view_step_tests PRIVATE spidy_core)
+add_test(NAME view_step COMMAND spidy_view_step_tests)
+add_executable(spidy_unified_handoff_tests tests/unified_handoff_tests.cpp)
+target_link_libraries(spidy_unified_handoff_tests PRIVATE spidy_core)
+add_test(NAME unified_handoff COMMAND spidy_unified_handoff_tests)
 
 # HAND GRAB (hand_grab.hpp): the reach, hold, cost, release and slam math, and WebGrab holding bodies by hand.
 add_executable(spidy_hand_grab_tests tests/hand_grab_tests.cpp)

@@ -1,6 +1,55 @@
 # Native Animation cumulative 0.8.5 source provenance
 
-## Current user-approved cumulative integration — Nov 26, 2026 (b426479)
+## Current user-approved cumulative integration — Nov 29, 2026 (4155d10)
+
+Authoritative working source:
+`4155d1019f9e7d4350a76daae4f4929bc3cf9045`
+https://github.com/tyronmiller55-spec/SpidyVR/commit/4155d1019f9e7d4350a76daae4f4929bc3cf9045
+
+Branch `feat/088-na-beta4`: 0.8.8-na-beta4, the testers' CURRENT. Official Spidy
+0.8.8 (`cf0b279`, first-time VR setup and the comfort vignette) plus the Native
+Animation line through beta3x. The owner played beta3x on Nov 29, 2026, said
+"That's it. You did it. That's CURRENT, let's rebase to 0.8.8" and asked for
+Native Animation Beta 4 as CURRENT (`t76u`). The session was about 13 locked-in
+minutes on Quest Link 1.210 with ASW off (stamp `game-vr-20261129-123301`,
+build line `0.8.7-na-beta3x (commit 2389c771d0)`), median 72 fps, a normal
+quit, no crash.
+
+Beta 4 since the previous CURRENT (`b426479`, 0.8.7-na-beta3p): official 0.8.8;
+unified handoff (the incoming body is posed to the headset, the swap is one
+frame, momentum on the next, release within a few frames); the body stays with
+the headset; mid-air view fights, a landing hold that never ended, and early
+predicted landings are fixed; physics webs no longer fight a taut line, and
+the hanging-line pull eases out; an advice-only ASW tip on Meta's runtime.
+Settings revision stays 29. Off of UNIFIED HANDOFF still equals beta3r
+(except a web already out no longer predicts a landing mid-swing). Showtime's
+vignette and official 0.8.8's comfort vignette are two fields. Everything from
+beta3p is still in.
+
+Publication starts from live NativeAnimation main
+`402506c3ae5b497f38fc766794b47f2810f6e8a7` (after PR #8), preserving history.
+The owner explicitly authorized this CURRENT release.
+
+Exact tree parity policy (same as before, verified with Git blob IDs and modes):
+- All tracked files other than the two below match the working source exactly.
+- `README.md` is publication-specific documentation.
+- This provenance document is additional publication-only documentation.
+- `.github/workflows/release.yml` remains deliberately omitted. No workflow, rule
+  change or automatic publication is added.
+
+Windows build of `4155d10` (CI CTest and Python protocol tests passed):
+https://github.com/tyronmiller55-spec/SpidyVR/actions/runs/46312893113
+Release asset `Spidy-0.8.8-na-beta4-win64-4155d10.zip` (unpacks to
+`Spidy-0.8.8-player-torso-4155d10`), SHA256
+`fd13031acb548ff55ee7195ecdb4478f881697cebddb518277c7f71835bbafc6`,
+19,168,019 bytes.
+
+Known limits going into this CURRENT (see the README): leftover oddness on
+point jumps, walking on beams, and high-speed or heavy landings; kicks and
+handstands still need work; the wall pieces are on SpidyVR's own walls only;
+LEVEL does not roll the view on dodges; the game's 0xC0000409 in long sessions.
+
+## Earlier integration — Nov 26, 2026 (b426479)
 
 Authoritative working source:
 `b4264797406743020969c19bdc7ddb42f2e2b475`

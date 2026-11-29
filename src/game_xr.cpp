@@ -16,6 +16,7 @@
 // The input bridge remains a separately verified, separately stoppable module.
 #include "spidy/bhaptics_output.hpp"
 #include "spidy/body_calibration.hpp"
+#include "spidy/comfort_vignette.hpp"
 #include "spidy/body_haptics.hpp"
 #include "spidy/crawl_hands.hpp"
 #include "spidy/crawl_stick.hpp"
@@ -36,6 +37,9 @@
 #include "spidy/ground_kick.hpp"
 #include "spidy/game_fp.hpp"
 #include "spidy/level_head_lock.hpp"
+#include "spidy/body_follow.hpp"
+#include "spidy/view_step.hpp"
+#include "spidy/unified_handoff.hpp"
 #include "spidy/game_joints.hpp"
 #include "spidy/web_aim.hpp"
 #include "spidy/game_grab.hpp"
@@ -188,7 +192,9 @@ struct XrConfig {
     // inside the hero's head, instead of on the game screen: game_fp.hpp, game_fp.cpp);
     // bit 23: with bit 22, the scene's own camera aims the view, not the player's head;
     // bit 24: no theatre screen: every scene the game plays is shown round the player, from the
-    // scene's own camera without bit 22 (game_fp::sceneCamera)
+    // scene's own camera without bit 22 (game_fp::sceneCamera);
+    // bit 26: no first-time setup (the player has seen it: game_menu::beginSetup). Bit 25 is taken by
+    // the single-frame stereo branch.
     uint32_t options{};
     // OpenXR runtime manifest the launcher chose; empty: Virtual Desktop's if
     // installed, else Windows' active runtime.
@@ -270,7 +276,7 @@ struct XrData {
     // 2 punch, 4 body, 8 webs in open air, 16 web shooter, 32 flips, 64 the
     // trigger webs (WEB BUTTON: TRIGGER; the grip reels), 128 STAND ON WALLS,
     // 256 PHYSICAL WEBS (until October 15), 512 arcade webs (WEB STYLE:
-    // ARCADE).
+    // ARCADE), 1024 first-person cutscenes (CUTSCENES: FIRST PERSON).
     // Then the changes
     // made in that tab so far, the times the game built its Settings with it,
     // whether its hooks are in, and why it is missing (game_menu: 93xx-94xx
@@ -298,7 +304,9 @@ struct XrData {
     // and arm length the body is sized to (mm; 0: the headset's running height
     // and the hero's own arms); calibrations finished and skipped this session;
     // calibrationFlags bit 0: a session without one asks for none at its first
-    // gameplay (skipped); each arm's reach at the last one (m, 0 the left).
+    // gameplay (skipped); bit 1: the next session shows no first-time setup;
+    // bits 8-15 that setup's state now (game_menu::Setup), 16-23 the builds of
+    // its Settings; each arm's reach at the last one (m, 0 the left).
     uint32_t calibrationPhase{}, calibrationHint{};
     float calibrationProgress{};
     uint32_t eyeHeightMm{}, armLengthMm{}, calibrations{}, calibrationSkips{}, calibrationFlags{};
@@ -1261,6 +1269,12 @@ DWORD WINAPI run(void*) {
             }
             runtime.initialize(device.Get(), queue, config.eyeSize, config.renderScale);
         }
+        // ASW advice (the owner, Nov 28 t66u/t67u): Meta Link's Asynchronous Spacewarp
+        // can break a session. Advice only; the game never writes that setting.
+        if (xr_connect::metaRuntime(runtime.runtimeName().c_str()))
+            diag_log::durable("vr start: advice: on Meta Quest Link, set Oculus Debug Tool > "
+                              "(PC) Asynchronous Spacewarp = Disabled (advice only; the game does "
+                              "not change it)");
         connecting = false;
         D3D12Renderer overlay;
         overlay.initialize(device.Get(), queue);
@@ -1761,6 +1775,27 @@ DWORD WINAPI run(void*) {
         // fullLockGate: the R stick turns it (Full on the ground, not softlock).
         view_yaw_lock::Lock viewLock{};
         view_yaw_lock::TurnInPlace turnInPlace{};
+        // BODY FOLLOWS VIEW (body_follow.hpp): the actor's follow, the drawn body's catch, whether the turn under way is
+        // the follow's, and the 10 s summary's counts.
+        body_follow::Follow bodyFollow{};
+        body_follow::Catch bodyCatch{};
+        bool bodyFollowTurn = false, bodyFollowForced = false, bodyCatchWas = false;
+        float bodyFollowWaitLog = 0, bodyFollowSummaryClock = 0;
+        uint32_t bodyFollowFrames = 0, bodyFollowPast90 = 0, bodyFollowDrawnPast90 = 0, bodyFollowTurnsDone = 0;
+        // VIEW JUMP LOG (view_step.hpp): the measure, the log's account, this frame's causes (view_step::Cause bits, set
+        // where they happen and read where the eye command is final), the last owner switch, the head's R-stick turn.
+        view_step::Measure viewStep{};
+        view_step::JumpLog viewJumps{};
+        view_step::Smoother viewSmooth{};
+        uint32_t viewStepCause = 0;
+        int64_t viewStepSwitchNs = -1;
+        const char* viewStepSwitchName = "none";
+        float viewStepLastTurn = 0;
+        // UNIFIED HANDOFF (unified_handoff.hpp, revision 29): the prepare / swap / momentum /
+        // release machine, and a hold on tracked eyes until the incoming body is under the headset.
+        unified_handoff::Machine unifiedHandoff{};
+        bool unifiedHoldTracked = false;
+        int64_t unifiedHoldStartNs = -1;
         // FACING CHECK (facing_check.hpp): armed on each ownership event, a forced
         // hero turn waiting for the next frame's walk stick.
         facing_check::Check facingCheck{};
@@ -2079,6 +2114,9 @@ DWORD WINAPI run(void*) {
         values.triggerWebs = config.options & 4096;
         values.standOnWalls = !(config.options & 8192);
         values.arcadeWebs = config.options & 0x200000;
+        // CUTSCENES (the tab's; options bit 22 at the start): first-person scenes can be switched on and off
+        // during play.
+        values.firstPersonCutscenes = config.options & 0x400000;
         values.swingSpeed = config.swingSpeed;
         values.snapTurn = static_cast<int>(config.snapTurn);
         values.smoothTurn = static_cast<int>(config.smoothTurn);
@@ -2225,6 +2263,7 @@ DWORD WINAPI run(void*) {
         // and when each last logged its reel.
         swing_line::Line swingLines[2];
         uint64_t swingLineReelLogMs[2]{};
+        uint64_t ropeResidualLogMs[2]{};
         // WEBS ACROSS THE GAME (beta3c): per game rope (slot), the last frame's drawn line - its key, the end
         // of its free run, where it sticks, the edges past the free run - for the fade; and the web's account
         // for its let-go line (the most slack, the most pull, how long it pulled).
@@ -2234,7 +2273,7 @@ DWORD WINAPI run(void*) {
             unsigned from{};
             Vec3 runEnd{}, anchor{};
             native_webs::Bent edges{};
-            float drawnM{}, peakSlack{}, peakPull{}, pulledSeconds{}, climbed{};
+            float drawnM{}, peakSlack{}, peakPull{}, pulledSeconds{}, climbed{}, slack{};
             uint32_t edgeCount{};
             bool shared{};
         };
@@ -2432,6 +2471,19 @@ DWORD WINAPI run(void*) {
         // Reading the game's prompts and naming the VR control in them.
         const bool promptHelp = !(config.options & 0x100000);
         bool calibrationWanted = calibrationPrompt && !config.eyeHeightMm && values.body;
+        // The first-time setup (game_menu::beginSetup): a new player's title Settings open on VR SETUP; the
+        // T-pose follows at the first play (CALIBRATE BODY: ON RESUME). firstSetupWanted: this session shows it
+        // (options bit 26 off); firstSetupDone: the next one does not (reported, calibrationFlags bit 1);
+        // whether the body had a calibration when it began.
+        bool firstSetupWanted = !(config.options & 0x4000000);
+        bool firstSetupDone = !firstSetupWanted;
+        bool setupCalibrates{};
+        // The setup's starting values given, the title's setup begun, the main menus seen so far.
+        bool setupStarted{}, titleSetupTried{};
+        uint64_t mainMenusSeen{};
+        uint32_t titleOpenSeen{};
+        // COMFORT VIGNETTE (comfort_vignette.hpp): how far the view is closed for the next eye pair.
+        comfort_vignette::Vignette comfortVignette;
         body_calibration::Calibration calibration;
         body_calibration::Measurements lastCalibration{};
         // The panel's place in the tracking space, ahead of where the player
@@ -2776,6 +2828,17 @@ DWORD WINAPI run(void*) {
                 bodyStarted = !native_body::start(config.base);
         };
         applySettings();
+        // A change of the values, made in the tab or by the worker itself (the first-time setup's starting
+        // values): applied at once, counted, and the tab's own ones saved.
+        auto keepValues = [&] {
+            ++settingChanges;
+            applySettings();
+            if (auto text = vr_settings::tabOnlyText(values); text != tabOnlySaved) {
+                if (!writeTabOnly(text))
+                    message(3, 0, "VR settings: the SPIDY VR tab's own settings were not saved");
+                tabOnlySaved = std::move(text);
+            }
+        };
         auto controls = [&](uint32_t keys) {
             bridge::Control c;
             c.modes = bridge::Mode::input;
@@ -4752,7 +4815,7 @@ DWORD WINAPI run(void*) {
                     // scene facing as it did before it, as it always has.
                     {
                         const auto sceneTime = game_time::telemetry();
-                        rig.scene((config.options & 0x1400000) && !flatScreen &&
+                        rig.scene((values.firstPersonCutscenes || (config.options & 0x1000000)) && !flatScreen &&
                                   sceneClock.running(sceneTime.installed && sceneTime.gameFrame > 0,
                                                      GetTickCount64()));
                         // The heading the first-person scene's view had at its last frame, for 4 s after it
@@ -5316,7 +5379,7 @@ DWORD WINAPI run(void*) {
                     // first-person view is held up to 1.5 s (never into play, which is `vrPlay`), so the next
                     // scene replaces it in place.
                     const uint64_t fpNow = GetTickCount64();
-                    const bool fpBase = (config.options & 0x400000) && !flatScreen;
+                    const bool fpBase = values.firstPersonCutscenes && !flatScreen;
                     // DISABLE THEATER SCREEN ENTIRELY (options bit 24): every scene the game plays is
                     // rendered around the viewer, from inside the character's head with first-person
                     // cutscenes on, from the scene's own camera without them or where no head is found
@@ -5525,17 +5588,13 @@ DWORD WINAPI run(void*) {
                     game_prompts::setObserving(promptHelp);
                     game_prompts::setReading(promptHelp);
                     game_prompts::setRewriting(promptHelp && mapping == game_pad::Mapping::gameplay);
+                    // The game's tutorials, tips and Moves List in VR wording
+                    // (vr_texts.hpp): on its screen too, where hint cards and
+                    // loading tips show, but not with the game played as it is.
+                    game_prompts::setVrTexts(promptHelp && !flatScreen);
                     // A change in the SPIDY VR tab takes effect at once.
-                    if (game_menu::take(values)) {
-                        ++settingChanges;
-                        applySettings();
-                        if (auto text = vr_settings::tabOnlyText(values); text != tabOnlySaved) {
-                            if (writeTabOnly(text))
-                                tabOnlySaved = std::move(text);
-                            else
-                                message(3, 0, "VR settings: the SPIDY VR tab's own settings were not saved");
-                        }
-                    }
+                    if (game_menu::take(values))
+                        keepValues();
                     game_menu::publish(values);
                     const uint32_t gate =
                         (player.hero ? 0 : gateNoPlayer) | (bridgeRunning ? 0 : gateBridge) |
@@ -5581,6 +5640,68 @@ DWORD WINAPI run(void*) {
                         immersiveSince = nowMs;
                     const bool skipPressed = (frame.buttons & buttonB) && !skipHeld;
                     skipHeld = (frame.buttons & buttonB) != 0;
+                    // The first-time setup (game_menu::beginSetup): the game's own Settings on VR SETUP for a new
+                    // player. Armed as the title screen shows (its update runs), before the game builds the title's
+                    // Settings with the profile's main menu: built then, they open on VR SETUP, and once the main
+                    // menu takes input the title's update clicks SETTINGS as a mouse would (game_menu). B back from
+                    // it ends the setup. No presses on the pad: in the headset (November 23) they were lost while
+                    // the main menu came in and A landed on QUIT GAME. A game loaded first: the next session's
+                    // title has the setup again. A new player starts on the recommended PLAY STYLE (when the values
+                    // are no preset's) and a light COMFORT VIGNETTE, and CALIBRATE BODY says ON RESUME while the
+                    // body has no calibration: the T-pose follows at the first play.
+                    using game_menu::Setup;
+                    using game_menu::SetupFlow;
+                    const auto menuNow = game_menu::telemetry();
+                    if (firstSetupWanted && !firstSetupDone && !titleSetupTried && !player.hero &&
+                        (menuNow.titleUpdates > 0 || menuNow.mainMenus > mainMenusSeen) &&
+                        game_menu::setupAvailable(SetupFlow::title)) {
+                        titleSetupTried = true;
+                        if (!setupStarted) {
+                            setupStarted = true;
+                            if (vr_settings::presetOf(values) < 0)
+                                values = vr_settings::withPreset(values, vr_settings::recommendedPreset);
+                            if (!values.comfortVignette)
+                                values.comfortVignette = 1;
+                            setupCalibrates = calibrationWanted;
+                            values.calibrate = values.calibrate || calibrationWanted;
+                            calibrationWanted = false;
+                            keepValues();
+                            game_menu::publish(values);
+                        }
+                        game_menu::beginSetup(SetupFlow::title);
+                        message(3, 0, "First-time setup: the title's SETTINGS open on SPIDY VR SETUP by themselves "
+                                      "once the main menu is up");
+                    }
+                    mainMenusSeen = menuNow.mainMenus;
+                    // The title's Settings opened by the setup (3), or not (4: the player's SETTINGS still opens
+                    // them on VR SETUP).
+                    if (titleSetupTried && menuNow.titleOpen != titleOpenSeen) {
+                        titleOpenSeen = menuNow.titleOpen;
+                        if (titleOpenSeen == 3)
+                            message(3, 0, "First-time setup: the title's Settings opened on SPIDY VR SETUP");
+                        else if (titleOpenSeen == 4) {
+                            char text[200];
+                            std::snprintf(text, sizeof(text),
+                                          "First-time setup: the title's Settings did not open by themselves (%u, %u "
+                                          "clicks); SETTINGS in the main menu opens them on SPIDY VR SETUP",
+                                          menuNow.setupStatus, menuNow.titleClicks);
+                            message(3, 0, text);
+                        }
+                    }
+                    if (titleSetupTried && !firstSetupDone && menuNow.setupFlow == SetupFlow::title) {
+                        if (menuNow.setup == Setup::done) {
+                            firstSetupDone = true;
+                            // NO for CALIBRATE BODY in it is a skip, as B on the T-pose's panel is.
+                            if (setupCalibrates && !values.calibrate) {
+                                calibrationPrompt = false;
+                                ++calibrationSkips;
+                            }
+                            message(3, 0, "First-time setup done at the title: Settings > SPIDY VR SETUP has the "
+                                          "same choices");
+                        } else if (player.hero) {
+                            game_menu::cancelSetup(); // a game loaded first: the next session's title has it
+                        }
+                    }
                     if (calibration.phase() == CalibrationPhase::idle && (calibrationWanted || values.calibrate) &&
                         immersive && nowMs - immersiveSince >= 1500 && !swingState.owned) {
                         calibration.start();
@@ -8624,6 +8745,24 @@ DWORD WINAPI run(void*) {
                                         last.peakPull = std::max(last.peakPull, pulled);
                                         if (pulled > .05f)
                                             last.pulledSeconds += std::max(frame.seconds, 0.f);
+                                        // Throttled residual for remaining swing jitter (t74u): slack/taut
+                                        // crossings and the hanging pull, at most 5 Hz, plus every time
+                                        // slack crosses minSlack (the old snap-to-zero edge).
+                                        const bool crossed =
+                                            (last.slack > swing_line::minSlack) !=
+                                            (out.slack > swing_line::minSlack);
+                                        const float tautness = line.tautness();
+                                        if (crossed ||
+                                            (nowMs - ropeResidualLogMs[i] >= 200 &&
+                                             (pulled > .02f || (tautness > .01f && tautness < .99f)))) {
+                                            diag_log::writef(
+                                                "rope residual: %c slack %.2f m taut %.2f tension %.2f "
+                                                "pull %.2f m/s^2%s",
+                                                from ? 'R' : 'L', out.slack, tautness, web.tension, pulled,
+                                                crossed ? " (slack crossed 5 cm)" : "");
+                                            ropeResidualLogMs[i] = nowMs;
+                                        }
+                                        last.slack = out.slack;
                                     }
                                 }
                             }
@@ -10074,9 +10213,85 @@ DWORD WINAPI run(void*) {
                                         tin.forceYaw = punchTrackYaw;
                                     }
                                 }
+                                // BODY FOLLOWS VIEW (body_follow.hpp; body_follows_view): past the soft line for a
+                                // moment, or the hard line at once, the hero is turned onto where the player looks by
+                                // this same forced turn - the lowest priority (any turn above goes first), never
+                                // giving up (a blocker makes it wait), the left stick winning. The view is not written.
+                                bool followFightTurn = false;
+                                bodyFollowForced = false;
+                                {
+                                    const bool followLive =
+                                        values.bodyFollowsView &&
+                                        hybrid_movement::modeOf(values.movementMode) == hybrid_movement::Mode::hybrid &&
+                                        values.headsetFirst && viewLockActive &&
+                                        hybridOwner.domain != hybrid_owner::Domain::vr && !showtimeMachine.out() &&
+                                        std::isfinite(hsViewNow) && heroOk;
+                                    const bool stickIdle = hybridInputL < stable_yaw::steerZone;
+                                    const char* followBlock =
+                                        !yieldingPose            ? "a locked move (the animation does not yield him)"
+                                        : !swingFresh            ? "a stale swing sample"
+                                        : !swingState.grounded   ? "not grounded"
+                                        : !stickIdle             ? "your left stick runs him"
+                                        : dodging                ? "dodging"
+                                        : zipping                ? "zipping"
+                                        : legStickActive         ? "the leg stick"
+                                        : motion.onSurface       ? "on a wall"
+                                        : midairAnimation        ? "a midair animation"
+                                        : motion.basicFlipControls ? "flip controls"
+                                                                   : nullptr;
+                                    const bool ownTurn = bodyFollowTurn && turnInPlace.turning;
+                                    body_follow::Follow::In fin;
+                                    fin.dt = frame.seconds;
+                                    fin.live = followLive;
+                                    fin.gap = followLive ? stable_yaw::wrap(hsViewNow - heroYaw) : NAN;
+                                    fin.canTurn = followBlock == nullptr;
+                                    fin.busy = tin.force || landingBody.active() ||
+                                               ((turnInPlace.turning || turnInPlace.forcePending) && !ownTurn);
+                                    fin.fight = fightBlocks;
+                                    fin.fightsAllowed = values.bodyFollowFights;
+                                    const auto fo = bodyFollow.update(
+                                        fin, body_follow::tuningOf(values.bodyFollowSoftDeg, values.bodyFollowSoftMs,
+                                                                   values.bodyFollowHardDeg));
+                                    if (fo.started)
+                                        diag_log::writef("body follow: %s, the view %+.0f deg off him (view %.0f hero %.0f); "
+                                                         "he is turned onto it, #%u",
+                                                         fo.why == body_follow::Why::hard ? "hard catch" : "soft follow",
+                                                         fo.startGap * toDeg, hsViewNow * toDeg, heroYaw * toDeg,
+                                                         bodyFollow.starts);
+                                    if (fo.ended == body_follow::End::arrived)
+                                        diag_log::writef("body follow: he faces your view after %d ms (%d ms of it waiting), "
+                                                         "from %+.0f deg; %u arrived",
+                                                         static_cast<int>(fo.seconds * 1000 + .5f),
+                                                         static_cast<int>(fo.waited * 1000 + .5f), fo.startGap * toDeg,
+                                                         bodyFollow.arrivals);
+                                    else if (fo.ended == body_follow::End::cancelled)
+                                        diag_log::writef("body follow: stood down after %d ms (%s)",
+                                                         static_cast<int>(fo.seconds * 1000 + .5f),
+                                                         !values.bodyFollowsView ? "off"
+                                                         : hybridOwner.domain == hybrid_owner::Domain::vr
+                                                             ? "SpidyVR has him: its body follows the headset"
+                                                         : showtimeMachine.out() ? "Showtime"
+                                                                                 : "no view or facing");
+                                    bodyFollowWaitLog += std::isfinite(frame.seconds) ? std::clamp(frame.seconds, 0.f, .1f) : 0.f;
+                                    if (bodyFollow.engaged && !fo.force && bodyFollowWaitLog >= 2.f) {
+                                        bodyFollowWaitLog = 0;
+                                        diag_log::writef("body follow: waiting %d ms, gap %+.0f deg (%s)",
+                                                         static_cast<int>(bodyFollow.waited * 1000 + .5f),
+                                                         fin.gap * toDeg,
+                                                         followBlock ? followBlock
+                                                         : fin.busy  ? "another turn has him"
+                                                                     : "a fight (Body follows in fights is off)");
+                                    }
+                                    if (fo.force) {
+                                        tin.force = true;
+                                        tin.forceYaw = hsViewNow;
+                                        bodyFollowForced = true;
+                                        followFightTurn = fo.fightTurn;
+                                    }
+                                }
                                 // HEADSET FIRST: a landing's turn onto the view is not held off by a fight's
                                 // tail (the 4d58169 landings: the body faced the momentum, not the view).
-                                const bool fightHoldsOff =
+                                const bool fightHoldsOff = !followFightTurn &&
                                     fightBlocks && !(values.headsetFirst && facingTurnEvent == facing_check::Event::landing) &&
                                     // SNAP BODY TURN / DODGE RE-FACE (the owner, Nov 15): fights included.
                                     !(nextPassTurnAge < 3.f &&
@@ -10102,6 +10317,17 @@ DWORD WINAPI run(void*) {
                                 // TURN SPEED (turn_push_pct): the walk stick's push while he turns.
                                 tin.push = static_cast<float>(std::clamp(values.turnPushPct, 20, 100)) * .01f;
                                 const auto turned = turnInPlace.update(tin);
+                                // BODY FOLLOWS VIEW: whose turn this is (another system's force takes it over).
+                                if (turned.started && turned.forced)
+                                    bodyFollowTurn = bodyFollowForced;
+                                else if (tin.force && !bodyFollowForced)
+                                    bodyFollowTurn = false;
+                                const bool followTurnLog = bodyFollowTurn;
+                                if (turned.ended != view_yaw_lock::TurnInPlace::End::none) {
+                                    if (bodyFollowTurn && turned.ended == view_yaw_lock::TurnInPlace::End::done)
+                                        ++bodyFollowTurnsDone;
+                                    bodyFollowTurn = false;
+                                }
                                 if (turned.dropped && values.headsetFirst && turned.dropWhy == Block::stick)
                                     diag_log::writef(
                                         "facing check: %s hero turn handed to the left stick after %d ms (it runs along "
@@ -10123,7 +10349,10 @@ DWORD WINAPI run(void*) {
                                     walk.right = stick.right;
                                     walk.forward = stick.forward;
                                 }
-                                if (turned.started && turned.forced)
+                                if (turned.started && turned.forced && followTurnLog)
+                                    diag_log::writef("body follow: hero turn start, gap %+.0f deg, hero %.0f to %.0f",
+                                                     turned.startGap * toDeg, heroYaw * toDeg, tin.forceYaw * toDeg);
+                                else if (turned.started && turned.forced)
                                     diag_log::writef("facing check: %s hero turn start, gap %+.0f deg, hero %.0f to %.0f",
                                                      facing_check::eventName(facingTurnEvent), turned.startGap * toDeg,
                                                      heroYaw * toDeg, tin.forceYaw * toDeg);
@@ -10132,7 +10361,13 @@ DWORD WINAPI run(void*) {
                                         "turn in place: start (#%u, %s) gap %+.0f deg, angle %d, hero %.0f heading %.0f",
                                         turnInPlace.starts, turned.byStick ? "R stick" : "look", turned.startGap * toDeg,
                                         values.turnInPlaceDeg, heroYaw * toDeg, viewLockHeading * toDeg);
-                                if (turned.ended != view_yaw_lock::TurnInPlace::End::none && turned.forced)
+                                if (turned.ended != view_yaw_lock::TurnInPlace::End::none && turned.forced &&
+                                    followTurnLog)
+                                    diag_log::writef("body follow: hero turn %s after %d ms, turned %+.0f of %+.0f, left %+.0f deg",
+                                                     view_yaw_lock::endName(turned.ended),
+                                                     static_cast<int>(turned.seconds * 1000 + .5f),
+                                                     turned.swept * toDeg, turned.startGap * toDeg, turned.gap * toDeg);
+                                else if (turned.ended != view_yaw_lock::TurnInPlace::End::none && turned.forced)
                                     diag_log::writef("facing check: %s hero turn %s after %d ms, turned %+.0f of %+.0f, "
                                                      "left %+.0f deg",
                                                      facing_check::eventName(facingTurnEvent),
@@ -10527,7 +10762,8 @@ DWORD WINAPI run(void*) {
                         d.settings = (values.webGrab ? 1u : 0u) | (values.punch ? 2u : 0u) | (values.body ? 4u : 0u) |
                                      (values.airWebs ? 8u : 0u) | (values.webShooter ? 16u : 0u) |
                                      (values.flips ? 32u : 0u) | (values.triggerWebs ? 64u : 0u) |
-                                     (values.standOnWalls ? 128u : 0u) | (values.arcadeWebs ? 512u : 0u);
+                                     (values.standOnWalls ? 128u : 0u) | (values.arcadeWebs ? 512u : 0u) |
+                                     (values.firstPersonCutscenes ? 1024u : 0u);
                         d.scans = templePress.scans();
                         d.chargeJumps = chargeJump.charges();
                         const auto prompts = game_prompts::live();
@@ -10725,7 +10961,14 @@ DWORD WINAPI run(void*) {
                         d.armLengthMm = static_cast<uint32_t>(std::lround(calibratedArm * 1000));
                         d.calibrations = calibrations;
                         d.calibrationSkips = calibrationSkips;
-                        d.calibrationFlags = calibrationPrompt ? 0u : 1u;
+                        // Bit 1: the next session shows no first-time setup; bit 2: its flow is the title
+                        // screen's; bits 8-15 the setup's state now (game_menu::Setup), 16-23 its builds
+                        // (at most 255).
+                        const auto setupMenu = game_menu::telemetry();
+                        d.calibrationFlags = (calibrationPrompt ? 0u : 1u) | (firstSetupDone ? 2u : 0u) |
+                                             (setupMenu.setupFlow == game_menu::SetupFlow::title ? 4u : 0u) |
+                                             static_cast<uint32_t>(setupMenu.setup) << 8 |
+                                             std::min<uint32_t>(setupMenu.setupBuilds, 0xff) << 16;
                         d.calibrationReach[0] = lastCalibration.reach[0];
                         d.calibrationReach[1] = lastCalibration.reach[1];
                         std::memcpy(d.head, motion.head.data(), 64);
@@ -11182,7 +11425,10 @@ DWORD WINAPI run(void*) {
                             landingOut = landingTracker.update(lbi, lbp);
                             landingOutAt = frame.predictedDisplayTime;
                             hybridFrame.landEta = landingOut.predicting ? landingOut.tti : NAN;
-                            hybridFrame.landHandBack = landingOut.handBack;
+                            // UNIFIED HANDOFF: predicted landing hands the body to the animation
+                            // ~190 ms before touchdown, and mid-swing it bounced back in 16 ms
+                            // (beta3w, t75u). The landing is the touchdown handoff.
+                            hybridFrame.landHandBack = values.unifiedHandoff ? false : landingOut.handBack;
                             if (const auto& r = landingTracker.report(); r.valid && std::isfinite(r.firstTti)) {
                                 ++landingReports;
                                 diag_log::writef(
@@ -11441,7 +11687,12 @@ DWORD WINAPI run(void*) {
                                 // POSITION LOCK: one authority, the actor's feet. The tracking
                                 // origin goes over them (look yaw kept); the anim head's offset
                                 // is not baked into the VR stint. The eye blend covers the move.
-                                if (validTrackedPose(frame.head)) {
+                                // UNIFIED HANDOFF: keep the shown eyes 1:1 (adoptEyes) instead; the
+                                // lock-to-feet step is what the blend used to hide.
+                                if (values.unifiedHandoff && validTrackedPose(frame.head) && eyesOk) {
+                                    rig.adoptEyes(worldEyes, worldYaw, frame.head);
+                                    diag_log::write("unified handoff: G->T pre-pose, the shown eyes stay with the headset");
+                                } else if (validTrackedPose(frame.head)) {
                                     const Vec3 lockFeet{body[12], body[13], body[14]};
                                     if (finite(lockFeet)) {
                                         const float discarded = rig.lockToFeet(
@@ -11596,6 +11847,15 @@ DWORD WINAPI run(void*) {
                                 hybridBlend.fromEyes = worldEyes;
                                 hybridBlend.fromYaw = worldYaw;
                                 hybridBlend.fromValid = eyesOk;
+                                if (values.unifiedHandoff) {
+                                    hybridBlend.durNs = 0;
+                                    hybridBlend.angleNs = 0;
+                                    hybridBlend.placed = true;
+                                    hybridBlend.posFollowsEase = false;
+                                    unifiedHoldTracked = true;
+                                    unifiedHoldStartNs = frame.predictedDisplayTime;
+                                    diag_log::write("unified handoff: G->T swap, no view glide");
+                                }
                                 // Prefer anim-head orientation (game_fp) so the
                                 // blend settles pitch/roll out of Full head follow.
                                 Quat animOri = Quat::yaw(worldYaw);
@@ -11725,7 +11985,7 @@ DWORD WINAPI run(void*) {
                                         // LANDING VIEW SNAP (H1): within landing_view_snap_cm at once, the
                                         // rest over landing_view_snap_ms; off, the glide and place as in
                                         // beta2.
-                                        const bool snap = values.landingViewSnap;
+                                        const bool snap = values.landingViewSnap && !values.unifiedHandoff;
                                         const auto plan =
                                             snap ? hybrid_handoff::landingSnap(gap, values.landingViewSnapCm,
                                                                                values.landingViewSnapMs)
@@ -11753,6 +12013,7 @@ DWORD WINAPI run(void*) {
                                             softPlaced = true;
                                         }
                                         if (plan.place && !softPlaced) {
+                                            viewStepCause |= view_step::place;
                                             hybridBlend.placed = true;
                                             ++handoffPlaces;
                                             diag_log::writef("handoff place: %s %.2f m onto the head, placed at once (over "
@@ -11761,6 +12022,9 @@ DWORD WINAPI run(void*) {
                                                              handoffPlaces);
                                         } else if (plan.place || plan.ms > baseMs ||
                                                    (snap && plan.ms != baseMs)) {
+                                            viewStepCause |= softPlaced && snap ? view_step::landingSnap
+                                                             : softPlaced         ? view_step::place
+                                                                                  : 0u;
                                             if (softPlaced && snap) {
                                                 diag_log::writef(
                                                     "landing view snap: %s %.2f m from the head, %.2f m "
@@ -11899,6 +12163,14 @@ DWORD WINAPI run(void*) {
                                     }
                                     hybridBlend.fromAnchor = hybridShown.anchor;
                                     hybridBlend.fromValid = true;
+                                }
+                                if (values.unifiedHandoff) {
+                                    hybridBlend.durNs = 0;
+                                    hybridBlend.angleNs = 0;
+                                    hybridBlend.placed = true;
+                                    unifiedHoldTracked = true;
+                                    unifiedHoldStartNs = frame.predictedDisplayTime;
+                                    diag_log::write("unified handoff: T->G swap, the shown eyes stay with the headset");
                                 }
                                 hybridBlend.delayArmsClear = false;
                                 hybridBlend.delayModelYaw = true; // MODEL YAW after H
@@ -12165,7 +12437,8 @@ DWORD WINAPI run(void*) {
                             animatedMovesYieldFeet = nowFeet;
                             // Hybrid T→G: do not wipe IK — beginReclaim already
                             // warmed the opposite edge; a quick re-jump stays warm.
-                            if (!cancelledPending && !(hybridOn && hybridBlend.active && !hybridBlend.toTraversal))
+                            if (!cancelledPending && !(hybridOn && hybridBlend.active && !hybridBlend.toTraversal) &&
+                                !(values.unifiedHandoff && unifiedHoldTracked))
                                 native_body::resyncAfterYield();
                             diag_log::writef(
                                 "animated moves: game anim drives body (%s) actor (%.1f, %.1f, %.1f)%s",
@@ -12315,8 +12588,15 @@ DWORD WINAPI run(void*) {
                                 native_body::beginReclaim();
                             sceneBodyHeld = sceneBody;
                         }
+                        // UNIFIED HANDOFF: while the view stays 1:1 with the headset and
+                        // the animation body is still off it, keep drawing the SpidyVR
+                        // body on the headset (bodyOn) so he does not sit a metre away.
+                        const bool unifiedKeepBody =
+                            values.unifiedHandoff && unifiedHoldTracked && values.body && !flatScreen && !sceneBody;
                         pose.flags =
-                            (flatScreen || !values.body || yieldAnim || sceneBody ? 0u : native_body::bodyOn) |
+                            (flatScreen || !values.body || (yieldAnim && !unifiedKeepBody) || sceneBody
+                                 ? 0u
+                                 : native_body::bodyOn) |
                             // SHOWTIME: outside, his head is shown (BODY: GAME POSE); the solver's hide policy stands down.
                             (showtimeMachine.out() && values.showtimeBody != showtime::bodyAsInPlay ? 0u : native_body::hideHead) |
                             native_body::handTurn |
@@ -13020,7 +13300,16 @@ DWORD WINAPI run(void*) {
                         // turned about the head onto the view while the walk stick brings the hero round, then eases back
                         // onto his facing. The pose job only (setYieldTilt, hands kept on the controllers): no game write,
                         // and the camera (the head) does not move. The air spin owns the tilt when it runs.
-                        if (landingBody.active() || landingTiltWas) {
+                        // BODY FOLLOWS VIEW's CATCH (body_follow.hpp): where the game cannot turn him yet, the drawn body
+                        // is turned about the head so his torso is never more than 90 degrees off the view - the pose
+                        // only, merged with the landing body's turn (one writer). Not on a wall, in Showtime, under the
+                        // air spin or the head ride, nor in SpidyVR's own air (its body follows the headset there).
+                        const bool bodyCatchLive =
+                            values.bodyFollowsView && hybridOn && values.headsetFirst && yieldAnim &&
+                            hybridOwner.domain != hybrid_owner::Domain::vr && !airSpinWas && !headRide.active() &&
+                            !motion.onSurface && !showtimeMachine.out() && std::isfinite(hsViewNow) &&
+                            std::hypot(body[8], body[10]) > .2f;
+                        if (landingBody.active() || landingTiltWas || bodyCatchLive || bodyCatch.active()) {
                             constexpr float toDeg = 180.f / 3.14159265f;
                             const bool heroOk = std::hypot(body[8], body[10]) > .2f;
                             const float heroY = heroOk ? hybrid_handoff::actorLookYaw({body[8], body[9], body[10]}) : NAN;
@@ -13044,7 +13333,52 @@ DWORD WINAPI run(void*) {
                             if (lb.ended != landing_body::End::none)
                                 diag_log::writef("landing body: done (%s; gap at the start %+.0f deg)",
                                                  landing_body::endName(lb.ended), landingBody.startGap * toDeg);
-                            const float shown = yieldAnim ? lb.yaw : 0.f;
+                            // The catch (off: 0, beta3p's pose exactly) and the one drawn turn.
+                            const float caught =
+                                values.bodyFollowsView ? bodyCatch.update(armDt, viewY - heroY, bodyCatchLive) : 0.f;
+                            if (!values.bodyFollowsView)
+                                bodyCatch.reset();
+                            const bool catchOn = caught != 0.f;
+                            if (catchOn && !bodyCatchWas)
+                                diag_log::writef("body follow: the drawn body turns with you (the game cannot turn him yet: "
+                                                 "%s), gap %+.0f deg, #%u",
+                                                 !swingState.grounded ? "in the air" : "a locked move or a fight",
+                                                 std::isfinite(viewY - heroY) ? stable_yaw::wrap(viewY - heroY) * toDeg : 0.f,
+                                                 bodyCatch.begun);
+                            else if (!catchOn && bodyCatchWas) {
+                                diag_log::writef("body follow: the drawn body is back on his facing (largest turn %.0f deg)",
+                                                 bodyCatch.worstDeg);
+                                bodyCatch.worstDeg = 0;
+                            }
+                            bodyCatchWas = catchOn;
+                            const float drawnTurn = body_follow::merged(lb.yaw, lb.yaw != 0.f, caught);
+                            // The 10 s summary: how often he was more than 90 degrees off the view, and his drawn body.
+                            if (values.bodyFollowsView && bodyCatchLive && std::isfinite(viewY - heroY)) {
+                                const float g = std::abs(stable_yaw::wrap(viewY - heroY));
+                                ++bodyFollowFrames;
+                                bodyFollowPast90 += g > body_follow::catchDeg * body_follow::degrees ? 1u : 0u;
+                                bodyFollowDrawnPast90 +=
+                                    std::abs(stable_yaw::wrap(viewY - heroY - drawnTurn)) >
+                                            (body_follow::catchDeg + 1.f) * body_follow::degrees
+                                        ? 1u
+                                        : 0u;
+                            }
+                            bodyFollowSummaryClock += std::isfinite(armDt) ? std::clamp(armDt, 0.f, .1f) : 0.f;
+                            if (bodyFollowSummaryClock >= 10.f) {
+                                bodyFollowSummaryClock = 0;
+                                if (bodyFollowFrames)
+                                    diag_log::writef(
+                                        "body follow: 10 s: the view more than 90 deg off his facing %.0f%% of %u frames, off "
+                                        "his drawn body %.0f%%; %u follows (%u soft, %u hard), %u arrived, %u turns done, "
+                                        "%u drawn catches",
+                                        100.f * static_cast<float>(bodyFollowPast90) / static_cast<float>(bodyFollowFrames),
+                                        bodyFollowFrames,
+                                        100.f * static_cast<float>(bodyFollowDrawnPast90) / static_cast<float>(bodyFollowFrames),
+                                        bodyFollow.starts, bodyFollow.softStarts, bodyFollow.hardStarts, bodyFollow.arrivals,
+                                        bodyFollowTurnsDone, bodyCatch.begun);
+                                bodyFollowFrames = bodyFollowPast90 = bodyFollowDrawnPast90 = 0;
+                            }
+                            const float shown = yieldAnim ? drawnTurn : 0.f;
                             if (!airSpinWas && (shown != 0.f || landingTiltWas))
                                 native_body::setYieldTilt(landing_body::turnOf(shown), landing_body::turnOf(shown));
                             landingTiltWas = shown != 0.f;
@@ -13067,7 +13401,8 @@ DWORD WINAPI run(void*) {
                     // like finishers (stereo_probe::resolveScene → game_fp::frame).
                     // animHeadMode is the user choice (Full may include air pitch/roll).
                     const bool headFollowEyes =
-                        animHeadFollowNow && animHeadMode != animated_moves::HeadFollow::off && !flatScreen;
+                        animHeadFollowNow && animHeadMode != animated_moves::HeadFollow::off && !flatScreen &&
+                        !unifiedHoldTracked;
                     const int64_t eyeBlendNow =
                         frame.predictedDisplayTime > 0
                             ? frame.predictedDisplayTime
@@ -13133,6 +13468,7 @@ DWORD WINAPI run(void*) {
                         if (seatWhy == head_seat::Why::owner || seatWhy == head_seat::Why::recenter)
                             animHeadRefSet = false;
                         if (!animHeadRefSet) {
+                            viewStepCause |= view_step::latch;
                             viewLockRelatch = true; // the yaw lock starts afresh with it
                             animHeadRef = {frame.head.position, screenAhead(frame.head, 0).orientation};
                             animHeadRefSet = validTrackedPose(frame.head);
@@ -13155,6 +13491,7 @@ DWORD WINAPI run(void*) {
                             if (seatWhy != head_seat::Why::none &&
                                 head_seat::reseat(animHeadSeat, animHeadRef, frame.head.position, eyeBlendNow,
                                                   &off)) {
+                                viewStepCause |= view_step::seat;
                                 ++animSeatCount;
                                 ++armEpoch; // a reseat glides the frame, not the hands
                                 if (eyeBlendNow - animSeatDiagAt > 250'000'000) {
@@ -13612,6 +13949,7 @@ DWORD WINAPI run(void*) {
                                     if (values.headsetFirst && hybridLock && viewLockActive && !df.discontinuity) {
                                         const float fix = viewGuard.correct(dirReport.lastImposed(), frame.seconds);
                                         if (fix != 0.f) {
+                                            viewStepCause |= view_step::guard;
                                             viewLock.yaw = stable_yaw::wrap(viewLock.yaw + fix);
                                             hybridHeading.yaw = stable_yaw::wrap(hybridHeading.yaw + fix);
                                             lock.yaw = viewLock.yaw;
@@ -13820,11 +14158,227 @@ DWORD WINAPI run(void*) {
                         eyes.anchored = 1;
                     }
                     if (hybridBlend.active && hybrid_handoff::blendDoneFor(eyeBlendElapsed, eyeBlendAllNs)) {
+                        viewStepCause |= view_step::blendEnd;
                         if (hybridBlend.delayArmsClear)
                             animatedArmsState = {};
                         hybridBlend.delayArmsClear = false;
                         hybridBlend.delayModelYaw = false;
                         hybridBlend.active = false;
+                    }
+                    // VIEW JUMP LOG (view_step.hpp; view_jump_log): the shown view's change that neither the headset
+                    // nor what it sits on (the rig, or the animated head) made. Over 2 cm or 1 degree a frame it is logged
+                    // with its cause. Logging only.
+                    {
+                        if (hybridOwner.enterVr || hybridOwner.enterAnim) {
+                            viewStepCause |= view_step::ownerSwitch;
+                            viewStepSwitchNs = eyeBlendNow;
+                            viewStepSwitchName = hybridOwner.enterAnim
+                                                     ? hybrid_owner::enterAnimName(hybridOwner.lastEnterAnim)
+                                                     : hybrid_owner::enterVrName(hybridOwner.lastEnterVr);
+                        }
+                        if (hybridBlend.active)
+                            viewStepCause |= view_step::blend;
+                        const bool onHeadEyes = eyes.anchored == 2 || eyes.anchored == 4;
+                        view_step::Frame vf;
+                        vf.dt = frame.seconds;
+                        vf.ok = (values.viewJumpLog || values.smoothViewHandoff || values.unifiedHandoff) && eyes.enabled == 1 && !flatScreen && !showtimeMachine.out() &&
+                                (onHeadEyes ? haveAnimHead : eyes.anchored == 1 && motion.active);
+                        if (vf.ok) {
+                            vf.shown = animated_view::fromNative(onHeadEyes ? native_eyes::onHead(eyes.eyes[0].world, animHeadNow)
+                                                                            : eyes.eyes[0].world);
+                            vf.anchor = onHeadEyes ? animated_view::fromNative(animHeadNow)
+                                                   : compose(motion.headPose, inverse(frame.head));
+                            vf.anchorOk = onHeadEyes || validTrackedPose(frame.head);
+                            vf.tracked = frame.eyes[0].pose;
+                            vf.trackedOk = validTrackedPose(frame.eyes[0].pose);
+                            vf.source = eyes.anchored | (hybridOwner.domain == hybrid_owner::Domain::vr ? 0x100u : 0u);
+                            vf.relTurn = onHeadEyes ? stable_yaw::wrap(animHeadTurn - viewStepLastTurn) : 0.f;
+                            vf.playerCut = frame.recentered || seatWhy == head_seat::Why::recenter || viewLockSnapped;
+                        }
+                        viewStepLastTurn = animHeadTurn;
+                        const view_step::Step vs = viewStep.step(vf);
+                        if (vs.cut)
+                            viewStepCause |= vs.anchorJump ? view_step::anchorCut : view_step::sourceChange;
+                        // SMOOTH VIEW HANDOFF (smooth_view_handoff; view_step.hpp, plan handoff-blend-1127.md O1 + O4;
+                        // beta3r, t162s1012: the cap only on a real handoff). The offset that decays (a spring, seeded
+                        // on a switch with the old view's velocity) and the comfort cap while a real handoff is under
+                        // way (a switch, a landing snap or place, a blend, a latch, a guard, or the switch's first
+                        // 0.6 s). An anchor jump, a head-seat reseat, a swing, a zip and SpidyVR's air are not capped;
+                        // a leftover offset is dropped. On the eyes drawn only: never the heading.
+                        view_step::Smoother::Out so{};
+                        bool smoothed = false;
+                        bool unifiedHeld = false;
+                        // UNIFIED HANDOFF: no comfort cap or spring (off equals beta3r, which still uses them).
+                        // The tracked-eye hold still keeps the shown eyes on the headset's path. Mid-air
+                        // anchor jumps are not held here: applying continuity every cut, while the measure
+                        // had frozen its travel reference, fought the swing path (beta3w, t75u).
+                        if (values.unifiedHandoff) {
+                            viewSmooth.reset();
+                            if (vs.measured && !vf.playerCut && vs.metres < unified_handoff::teleportM && vf.ok &&
+                                unifiedHoldTracked) {
+                                const Vec3 hold = unified_handoff::continuityShown(vf.shown.position, vs.pos);
+                                const Vec3 shift = hold - vf.shown.position;
+                                if (finite(shift) && length(shift) > 1e-4f) {
+                                    for (unsigned i = 0; i < 2; ++i) {
+                                        eyes.eyes[i].world[12] += shift.x;
+                                        eyes.eyes[i].world[13] += shift.y;
+                                        eyes.eyes[i].world[14] += shift.z;
+                                    }
+                                    unifiedHeld = true;
+                                    so.shownM = 0;
+                                    so.shownDeg = 0;
+                                }
+                            }
+                        } else if (!values.smoothViewHandoff || !vf.ok || vf.playerCut) {
+                            viewSmooth.reset();
+                        } else {
+                            const view_step::Params sp = view_step::paramsOf(
+                                values.smoothViewHandoffMs, values.smoothViewHandoffSpeedCmS, values.smoothViewCapMm,
+                                values.smoothViewCapCdeg);
+                            const bool afterSwitch =
+                                viewStepSwitchNs >= 0 &&
+                                static_cast<float>(eyeBlendNow - viewStepSwitchNs) * 1e-9f < sp.windowSeconds;
+                            const bool window = view_step::capWindow(viewStepCause, afterSwitch);
+                            so = viewSmooth.update(frame.seconds, vs, window, sp);
+                            if (viewSmooth.active()) {
+                                Mat4 w[2];
+                                for (unsigned i = 0; i < 2; ++i)
+                                    w[i] = onHeadEyes ? native_eyes::onHead(eyes.eyes[i].world, animHeadNow)
+                                                      : eyes.eyes[i].world;
+                                const Vec3 centre{(w[0][12] + w[1][12]) * .5f, (w[0][13] + w[1][13]) * .5f,
+                                                  (w[0][14] + w[1][14]) * .5f};
+                                bool fine = finite(centre);
+                                Mat4 out[2]{};
+                                for (unsigned i = 0; i < 2 && fine; ++i) {
+                                    const Mat4 moved = view_step::appliedNative(w[i], centre, so.offset, so.turn);
+                                    for (float x : moved)
+                                        fine = fine && std::isfinite(x);
+                                    out[i] = onHeadEyes ? view_step::offHead(moved, animHeadNow) : moved;
+                                }
+                                if (fine) {
+                                    for (unsigned i = 0; i < 2; ++i)
+                                        eyes.eyes[i].world = out[i];
+                                    smoothed = true;
+                                } else {
+                                    viewSmooth.reset();
+                                }
+                            }
+                        }
+                        if (values.viewJumpLog && vs.measured &&
+                            viewJumps.add(vs.metres, vs.deg, viewStepCause, so.capped)) {
+                            char causes[96];
+                            view_step::causeList(viewStepCause, causes, sizeof(causes));
+                            diag_log::writef(
+                                "view jump: %.3f m %.1f deg not from your head (%s; %s), owner %s, eyes %s, %.0f ms "
+                                "after the last switch (%s), last action %s; shown %.3f m %.1f deg%s",
+                                vs.metres, vs.deg, view_step::causeName(viewStepCause), causes,
+                                hybridOwner.domain == hybrid_owner::Domain::vr ? "SpidyVR" : "animation",
+                                eyes.anchored == 2 ? "on the head (full)"
+                                : eyes.anchored == 4 ? "on the head (level)"
+                                                     : "tracked",
+                                viewStepSwitchNs >= 0 ? static_cast<float>(eyeBlendNow - viewStepSwitchNs) / 1e6f : -1.f,
+                                viewStepSwitchName, direction_report::actionName(dirReport.last()),
+                                smoothed || so.teleport ? so.shownM : vs.metres, smoothed || so.teleport ? so.shownDeg : vs.deg,
+                                so.teleport  ? " (a teleport, let through)"
+                                : so.capped  ? " (the comfort cap held it)"
+                                : smoothed   ? " (smoothed)"
+                                             : "");
+                        }
+                        if (viewJumps.tick(frame.seconds)) {
+                            diag_log::writef("view jump: %u frames of %u in the last second over 2 cm or 1 deg not from "
+                                             "your head (worst %.3f m / %.1f deg, %s), %u held by the comfort cap; %u "
+                                             "in all",
+                                             viewJumps.jumps, viewJumps.frames, viewJumps.worstM, viewJumps.worstDeg,
+                                             view_step::causeName(viewJumps.worstCause), viewJumps.capped,
+                                             viewJumps.total);
+                            viewJumps.clear();
+                        }
+                        // UNIFIED HANDOFF residual: one line on the swap and the next few frames (and while delayed).
+                        if (values.unifiedHandoff && !flatScreen && !showtimeMachine.out()) {
+                            Vec3 shownP = vf.ok ? vf.shown.position : Vec3{};
+                            if (unifiedHeld)
+                                shownP = shownP + (unified_handoff::continuityShown(vf.shown.position, vs.pos) - vf.shown.position);
+                            const float shownYaw = vf.ok ? hybrid_handoff::lookYaw(
+                                                               vf.shown.orientation.rotate({0, 0, -1}))
+                                                         : 0.f;
+                            // Residual is the incoming body vs the headset, not vs the shown
+                            // eyes: once the view is put on the animation head, body-vs-shown
+                            // collapses and a heading flip is hidden.
+                            Vec3 refP = shownP;
+                            float refYaw = shownYaw;
+                            if (motion.active && finite(motion.headPose.position)) {
+                                refP = motion.headPose.position;
+                                refYaw = hybrid_handoff::lookYaw(motion.headPose.orientation.rotate({0, 0, -1}));
+                            }
+                            Vec3 bodyP = refP;
+                            float bodyYaw = refYaw;
+                            Vec3 bodyV{}, headV{};
+                            if (motion.active && finite(motion.headPose.position) &&
+                                hybridOwner.domain == hybrid_owner::Domain::vr) {
+                                bodyP = motion.headPose.position;
+                                bodyYaw = hybrid_handoff::lookYaw(motion.headPose.orientation.rotate({0, 0, -1}));
+                            }
+                            // Airborne velocity is the game's own swing / flight velocity
+                            // (docs/REFERENCE.md, the velocity lease; swingState.velocity).
+                            if (swingFresh && finite(swingState.velocity))
+                                bodyV = swingState.velocity;
+                            // T→G: the animation headbone, with actorLookYaw on row-2 forward
+                            // (hybrid_handoff.hpp: no invented π flip).
+                            Mat4 hm{};
+                            if (game_fp::frame(hm) && hybridOwner.domain != hybrid_owner::Domain::vr) {
+                                const Vec3 hb{hm[12], hm[13], hm[14]};
+                                if (finite(hb))
+                                    bodyP = hb;
+                                const Vec3 ahead{hm[8], hm[9], hm[10]};
+                                if (std::hypot(ahead.x, ahead.z) > .2f)
+                                    bodyYaw = hybrid_handoff::actorLookYaw(ahead);
+                            }
+                            const float shownM = unifiedHeld ? 0.f : (smoothed || so.teleport ? so.shownM : vs.metres);
+                            const float shownD = unifiedHeld ? 0.f : (smoothed || so.teleport ? so.shownDeg : vs.deg);
+                            const auto rec = unified_handoff::residual(bodyP, bodyYaw, bodyV, refP, refYaw, headV,
+                                                                       vs.measured ? shownM : 0.f,
+                                                                       vs.measured ? shownD : 0.f);
+                            if (hybridOwner.enterVr || hybridOwner.enterAnim) {
+                                const auto dir = hybridOwner.enterVr ? unified_handoff::Dir::animToVr
+                                                                     : unified_handoff::Dir::vrToAnim;
+                                // The owner already flipped on this frame: swap now, and keep
+                                // the drawn body with the headset until the 3D gap is small.
+                                unifiedHandoff.begin(dir, viewStepSwitchName, rec, true);
+                                if (rec.posM > unified_handoff::passPosM && !rec.teleport)
+                                    diag_log::writef("unified handoff: the drawn body stays with the headset "
+                                                     "(gap %.2f m, heading %.1f deg)",
+                                                     rec.posM, rec.yawDeg);
+                            }
+                            if (unifiedHandoff.active()) {
+                                const auto tick = unifiedHandoff.tick(rec);
+                                if (tick.log)
+                                    diag_log::write(tick.line);
+                            }
+                            // Release the tracked-eye hold only after the machine's few
+                            // frames (N..N+5). G→T still waits for a pose match (it already
+                            // passes at +5). T→G must not wait on position: the swap is
+                            // already aligned, and holding the eyes on the headset while
+                            // the animation runs is the head drift and the delayed landing
+                            // (beta3w, t75u). Heading may keep the T→G hold a little
+                            // longer, at most 200 ms.
+                            if (unifiedHoldTracked && !unifiedHandoff.active() && !rec.teleport) {
+                                const float held =
+                                    unifiedHoldStartNs >= 0 && eyeBlendNow > unifiedHoldStartNs
+                                        ? static_cast<float>(eyeBlendNow - unifiedHoldStartNs) * 1e-9f
+                                        : 0.f;
+                                const bool toAnim = hybridOwner.domain != hybrid_owner::Domain::vr;
+                                if (toAnim ? unified_handoff::vrToAnimHoldDone(rec, held)
+                                           : unified_handoff::passPose(rec)) {
+                                    unifiedHoldTracked = false;
+                                    unifiedHoldStartNs = -1;
+                                }
+                            }
+                        } else if (!values.unifiedHandoff) {
+                            unifiedHandoff.reset();
+                            unifiedHoldTracked = false;
+                            unifiedHoldStartNs = -1;
+                        }
+                        viewStepCause = 0;
                     }
                     // Slice C: keep what this command shows, in the world, as the next
                     // edge's blend source (head-locked eyes put on this frame's head).
@@ -14199,6 +14753,11 @@ DWORD WINAPI run(void*) {
                     saved.screenPose = screenPose;
                     saved.screenAspect = SpidyFlatAspect();
                     saved.slow = values.combatVisuals ? moments.view(slowMotion.view()) : slowMotion.view();
+                    // COMFORT VIGNETTE: from the motion of the tracking space in the world, the head's own taken
+                    // out (its world orientation against its tracked one).
+                    saved.vignette = comfortVignette.update(
+                        frame.seconds, motion.anchor, motion.headPose.orientation * frame.head.orientation.conjugate(),
+                        motion.active && !flatScreen, values.comfortVignette);
                     saved.padLayer = padLayer.latched();
                     if (gadgetWheel.open()) {
                         // The gadget wheel, from tracking space into this frame's
@@ -15008,6 +15567,7 @@ DWORD WINAPI run(void*) {
                         grade.ripple = saved->slow.ripple;
                         grade.rippleStrength = saved->slow.entering ? 1.f : .7f;
                         grade.entering = saved->slow.entering;
+                        grade.comfort = saved->scene || saved->flatScreen ? 0.f : saved->vignette;
                         for (unsigned eye = 0; eye < 2; ++eye) {
                             const auto& f = rendered.fovs[eye];
                             grade.tangents[eye] = {std::tan(f.left), std::tan(f.right), std::tan(f.up),
@@ -15029,8 +15589,8 @@ DWORD WINAPI run(void*) {
                         if (!bare)
                             overlay.renderViews(overlayViews, vertices, true, false, translucent, &grade,
                                                 &phonePicture);
-                        else if (grade.vignette > .002f || grade.fade > .002f)
-                            // SHOWTIME: the fade and the vignette (and slow motion's look) over a bare view.
+                        else if (grade.vignette > .002f || grade.fade > .002f || grade.vignetted())
+                            // SHOWTIME or the comfort vignette (and slow motion's look) over a bare view.
                         {
                             const std::vector<Vertex> none;
                             overlay.renderViews(overlayViews, none, true, false, none, &grade, nullptr);
@@ -15270,7 +15830,7 @@ extern "C" __declspec(dllexport) DWORD WINAPI SpidyXrStart(void* input) {
         config.runtime[std::size(config.runtime) - 1] ||
         config.base != reinterpret_cast<uint64_t>(GetModuleHandleW(nullptr)) ||
         !GetModuleHandleW(L"Spider-Man.exe") || !config.queue || !config.bridgeModule || !config.rayModule ||
-        !config.motionModule || config.options > 0x1ffffff || config.snapTurn > 90 || config.haptics > 100 ||
+        !config.motionModule || config.options > 0x7ffffff || config.snapTurn > 90 || config.haptics > 100 ||
         !validEyeUpscale(config.upscale) || !validMonitorRate(config.monitorRate) ||
         config.screenSize > 2 || config.screenDepth > 3 || config.bodyHaptics > 100 || config.smoothTurn > 360 ||
         config.hud > 3 || config.flipSpeed < 90 ||
