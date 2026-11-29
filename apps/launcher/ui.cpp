@@ -1,6 +1,7 @@
 #include "ui.hpp"
 #include "imgui_internal.h"
 #include <algorithm>
+#include <cctype>
 #include <cfloat>
 #include <cmath>
 #include <cstdarg>
@@ -1826,6 +1827,49 @@ void App::nativeAnimation(ImVec2 origin, ImVec2 size) {
                        tabChanged = true;
                    }
                });
+        option("Body follows view",
+               "Hybrid with Headset first: when you look well away from Spider-Man (60 degrees for 0.4 s, or 100 at "
+               "once), the game turns him round to face where you look; where it can't yet, his drawn body is "
+               "turned so you never look behind it. Your view is never moved. Off: as beta3p. Default: on.",
+               S(42), [&] {
+                   bool on = tabOnly_.bodyFollowsView;
+                   if (toggle("##bodyfollowsview", &on)) {
+                       tabOnly_.bodyFollowsView = on;
+                       tabChanged = true;
+                   }
+               });
+        option("Unified handoff",
+               "A switch to or from Native Animation pre-poses the incoming body to your headset's position, "
+               "heading and speed, then hands over in one frame and keeps that momentum. Your heading is never "
+               "moved. Off: the beta3r handoff (snap, glide and the comfort cap). Default: on.",
+               S(42), [&] {
+                   bool on = tabOnly_.unifiedHandoff;
+                   if (toggle("##unifiedhandoff", &on)) {
+                       tabOnly_.unifiedHandoff = on;
+                       tabChanged = true;
+                   }
+               });
+        option("Smooth view handoff",
+               "When Unified handoff is off: the view glides over about 0.3 s instead of jumping, and no more than "
+               "2 cm or 1 degree your head didn't make reaches your eyes in a frame while it does. Your heading is "
+               "never moved. Off: as beta3p. Default: on. Idle while Unified handoff is on.",
+               S(42), [&] {
+                   bool on = tabOnly_.smoothViewHandoff;
+                   if (toggle("##smoothviewhandoff", &on)) {
+                       tabOnly_.smoothViewHandoff = on;
+                       tabChanged = true;
+                   }
+               });
+        option("Body follows in fights",
+               "With Body follows view: in a fight's 3 s tail the hard catch (100 degrees) may turn him too. "
+               "Off: in a fight he waits and only his drawn body turns. Default: off.",
+               S(42), [&] {
+                   bool on = tabOnly_.bodyFollowFights;
+                   if (toggle("##bodyfollowfights", &on)) {
+                       tabOnly_.bodyFollowFights = on;
+                       tabChanged = true;
+                   }
+               });
         option("Smoothing",
                "How much animation wobble is calmed while Native Animation owns the view. "
                "Off is as now. Headset look, leaning and travel stay with you.",
@@ -2139,7 +2183,11 @@ void App::options(ImVec2 origin, ImVec2 size) {
         endCard();
         columnY[column] = ImGui::GetItemRectMax().y + gap;
     };
-    group(0, 0, "Turning", [&] {
+    group(0, 0, "Comfort", [&] {
+        settingOption(Item::comfortVignette, "Comfort vignette",
+                      "The edge of your view darkens while you swing, fall or turn, so less of the city rushes past "
+                      "at the corner of your eye. Helps with motion sickness.",
+                      S(150), [&] { tabCombo("##vignette", Item::comfortVignette); });
         settingOption(Item::smoothTurn, "Smooth turn", "Turn steadily while you hold the right stick; off, it snap turns.", S(150), [&] {
             stepCombo("##smooth", kSmoothTurns, kSmoothValues, static_cast<int>(std::size(kSmoothValues)),
                       &o.smoothTurn);
@@ -2147,6 +2195,20 @@ void App::options(ImVec2 origin, ImVec2 size) {
         settingOption(Item::snapTurn, "Snap turn", "How far a flick of the right stick turns you.", S(150), [&] {
             stepCombo("##snap", kSnapTurns, kSnapValues, static_cast<int>(std::size(kSnapValues)), &o.snapTurn);
         });
+    });
+    group(0, 0, "First-time setup", [&] {
+        settingOption(Item::none, "Setup in the headset",
+                      o.firstSetup ? "At the title screen, the next session opens the game's Settings on SPIDY VR "
+                                     "SETUP: play style, web button, comfort, turning, cutscenes and your body. "
+                                     "Start playing before that and it comes up a second into play instead."
+                                   : "Done. Settings > SPIDY VR SETUP at the title, or VR SETUP in the pause menu, has "
+                                     "the same choices. Show again opens it at the next session's title screen.",
+                      S(116), [&] {
+                          if (!o.firstSetup && button("Show again", S(116))) {
+                              o.firstSetup = true;
+                              changed = true;
+                          }
+                      });
     });
     group(0, 1, "Your body", [&] {
         // The T-pose calibration made in the headset; Redo forgets it, and the next session asks for it again.
@@ -3537,6 +3599,35 @@ void App::options(ImVec2 origin, ImVec2 size) {
                "console (diag lines) and a -diag.log file beside the session report, for sending back. "
                "Off, none of it is written. Changes nothing in play.",
                S(42), [&] { tabToggle("##runlogs", Item::runLogs); });
+        // ASW advice (the owner, Nov 28 t66u/t67u): shown only when this session will use
+        // Meta's runtime (chosen, or Automatic and Meta Quest Link is installed). Advice only.
+        {
+            const auto looksMeta = [](const Runtime& r) {
+                std::string name = r.name;
+                std::string manifest(r.manifest.begin(), r.manifest.end());
+                for (char& c : name)
+                    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                for (char& c : manifest)
+                    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                return name.find("oculus") != std::string::npos || name.find("meta") != std::string::npos ||
+                       manifest.find("oculus") != std::string::npos;
+            };
+            bool showAsw = false;
+            if (const Runtime* chosen = runtime())
+                showAsw = looksMeta(*chosen);
+            else if (settings_.runtime == kAutoRuntime)
+                for (const auto& r : scan_.runtimes)
+                    if (looksMeta(r))
+                        showAsw = true;
+            if (showAsw) {
+                ImGui::Dummy(ImVec2(0, S(6)));
+                ImGui::PushTextWrapPos(ImGui::GetCursorPos().x + ImGui::GetContentRegionAvail().x);
+                ImGui::TextUnformatted(
+                    "On Meta Quest Link, set (PC) Asynchronous Spacewarp to Disabled in Oculus Debug Tool "
+                    "(Service). This is advice only; the game does not change that setting.");
+                ImGui::PopTextWrapPos();
+            }
+        }
     });
     ImGui::EndDisabled();
     if (changed)
@@ -3770,6 +3861,7 @@ void App::profileCard(float width) {
             o.eyeHeightMm = kept.eyeHeightMm;
             o.armLengthMm = kept.armLengthMm;
             o.calibrationPrompt = kept.calibrationPrompt;
+            o.firstSetup = kept.firstSetup;
             save();
             // And those spidy_vr.ini keeps.
             if (!(tabOnly_ == spidy::vr_settings::Values{})) {

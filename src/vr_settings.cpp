@@ -202,6 +202,12 @@ static_assert(std::size(webLandingImpactChoices) == std::size(webLandingImpactSt
 constexpr int forearmBlends[] = {0, 25, 50, 75, 100};
 constexpr const char* forearmBlendChoices[] = {"0%", "25%", "50%", "75%", "100%"};
 static_assert(std::size(forearmBlendChoices) == std::size(forearmBlends));
+// PLAY STYLE: the presets in their order, then CUSTOM, which the row shows
+// for values that are no preset's and which choosing does nothing.
+constexpr const char* playStyleChoices[] = {"ARCADE", "BALANCED", "PRO", "CUSTOM"};
+static_assert(std::size(playStyleChoices) == presetCount + 1);
+// CUTSCENES, a switch named by where a scene plays.
+constexpr const char* cutsceneChoices[] = {"GAME SCREEN", "FIRST PERSON"};
 // POINT JUMP (point_jump.hpp): its trigger, speeds (m/s), charge time (ms)
 // and surface push (percent).
 constexpr int pointJumpTriggers[] = {0, 1};
@@ -449,6 +455,7 @@ std::span<const int> steps(Item item) {
         return depthSteps;
     case Item::elasticWeb:
     case Item::softRelease:
+    case Item::comfortVignette:
         return levelSteps;
     case Item::slingshotSpeed:
         return slingshotSpeeds;
@@ -709,6 +716,8 @@ float numberOf(Item item, const Values& v) {
         return static_cast<float>(v.elasticWeb);
     case Item::softRelease:
         return static_cast<float>(v.softRelease);
+    case Item::comfortVignette:
+        return static_cast<float>(v.comfortVignette);
     case Item::slingshotSpeed:
         return static_cast<float>(v.slingshotSpeed);
     case Item::recordingSmoothing:
@@ -1158,6 +1167,8 @@ template <class V> auto switchOf(Item item, V& v) -> decltype(&v.aimMarkers) {
         return &v.flipReprojection;
     case Item::steadyHud:
         return &v.steadyHud;
+    case Item::cutscenes:
+        return &v.firstPersonCutscenes;
     default:
         return nullptr;
     }
@@ -1177,6 +1188,7 @@ Values sanitized(Values v) {
     v.screenDepth = std::clamp(v.screenDepth, 0, 3);
     v.elasticWeb = std::clamp(v.elasticWeb, 0, 3);
     v.softRelease = std::clamp(v.softRelease, 0, 3);
+    v.comfortVignette = std::clamp(v.comfortVignette, 0, 3);
     v.slingshotSpeed = v.slingshotSpeed <= 0 ? 0 : std::clamp(v.slingshotSpeed, 20, 300);
     v.recordingSmoothing = std::clamp(v.recordingSmoothing, 0, 100);
     v.webRange = std::clamp(v.webRange, 10, 1000);
@@ -1320,6 +1332,15 @@ Values sanitized(Values v) {
     v.punchCameraLockMs = std::clamp(v.punchCameraLockMs, 0, 1000);
     v.snapTapMs = std::clamp(v.snapTapMs, 60, 400);
     v.landingBodyEaseMs = std::clamp(v.landingBodyEaseMs, 100, 1500);
+    // BODY FOLLOWS VIEW (body_follow.hpp): soft 20-170 deg (at most the hard line), 0-3000 ms; hard 60-170 deg.
+    v.bodyFollowHardDeg = std::clamp(v.bodyFollowHardDeg, 60, 170);
+    v.bodyFollowSoftDeg = std::clamp(v.bodyFollowSoftDeg, 20, v.bodyFollowHardDeg);
+    v.bodyFollowSoftMs = std::clamp(v.bodyFollowSoftMs, 0, 3000);
+    // SMOOTH VIEW HANDOFF (view_step.hpp): 100-1000 ms, 20-1000 cm/s, 5-200 mm, 25-1000 hundredths of a degree.
+    v.smoothViewHandoffMs = std::clamp(v.smoothViewHandoffMs, 100, 1000);
+    v.smoothViewHandoffSpeedCmS = std::clamp(v.smoothViewHandoffSpeedCmS, 20, 1000);
+    v.smoothViewCapMm = std::clamp(v.smoothViewCapMm, 5, 200);
+    v.smoothViewCapCdeg = std::clamp(v.smoothViewCapCdeg, 25, 1000);
     v.handoffEaseCurve = std::clamp(v.handoffEaseCurve, 0, 1);
     v.handoffGlideCmS = std::clamp(v.handoffGlideCmS, 0, 1000);
     v.handoffGlideMaxMs = std::clamp(v.handoffGlideMaxMs, 150, 2000);
@@ -1795,6 +1816,14 @@ const std::array<Row, rowTotal>& rows() {
          "Enemies that block in the base game block base attacks until webbed or stunned.",
          {},
          Place::launcher},
+        // The first-time setup's own rows (November 22), on the VR SETUP screen: before the realistic flips'
+        // rows too, the rows before them keeping their numbers.
+        {Item::playStyle, "PLAY STYLE",
+         "Arcade: light, assisted. Balanced: real ropes. Pro: heavy, no open-air webs.", playStyleChoices},
+        {Item::cutscenes, "CUTSCENES", "First person: scenes play around you, from inside the hero's head.",
+         cutsceneChoices},
+        {Item::comfortVignette, "COMFORT VIGNETTE",
+         "Darkens the edge of your view as you swing, fall or turn. Eases motion sickness.", levelChoices},
         {Item::realisticFlips,
          "REALISTIC FLIPS",
          "Momentum rotation from arms and webs. FLIPS also enables left-stick steering.",
@@ -2147,7 +2176,8 @@ const std::array<Row, rowTotal>& rows() {
 bool isNativeAnimation(Item item) {
     // The fork's items start at HEAD PROBE; upstream's own that came later (0.8.6's WEB LINES and AIR FISTS,
     // 0.8.7's ENEMY TYPES) sit among them.
-    if (item == Item::none || item == Item::webLines || item == Item::airFists || item == Item::enemyTypes)
+    if (item == Item::none || item == Item::webLines || item == Item::airFists || item == Item::enemyTypes ||
+        item == Item::playStyle || item == Item::cutscenes || item == Item::comfortVignette)
         return false;
     return static_cast<unsigned>(item) >= static_cast<unsigned>(Item::headProbe) &&
            static_cast<unsigned>(item) <= static_cast<unsigned>(lastItem);
@@ -2206,12 +2236,14 @@ const Row* rowFor(Item item) {
     return nullptr;
 }
 const std::array<Screen, categoryCount>& screens() {
+    // VR SETUP is also the first-time setup (game_menu's beginSetup): the choices to make before the first
+    // swing, the body's calibration last, as it follows them.
     static constexpr Item setup[] = {
-        Item::smoothTurn, Item::snapTurn, Item::calibrate, Item::height,
-        Item::seated,
+        Item::playStyle, Item::webButton, Item::comfortVignette, Item::smoothTurn, Item::snapTurn,
+        Item::seated,    Item::height,    Item::cutscenes,       Item::calibrate,
     };
     static constexpr Item webs[] = {
-        Item::webStyle, Item::webButton, Item::aimMarkers, Item::airWebs,
+        Item::webStyle, Item::aimMarkers, Item::airWebs,
         Item::smartAnchor, Item::webRange, Item::webSpeed, Item::eyeAim,
         Item::webTie, Item::webLines,
     };
@@ -2354,6 +2386,15 @@ const std::array<Screen, categoryCount>& screens() {
 }
 const char* inactiveReason(Item item, const Values& v) {
     switch (item) {
+    case Item::handoffPlace:
+    case Item::handoffGlideSpeed:
+    case Item::handoffGlideLongest:
+    case Item::landingBlend:
+    case Item::airViewEase:
+    case Item::handoffAngle:
+        if (v.unifiedHandoff)
+            return "UNIFIED HANDOFF is on: this classic handoff row is idle (turn Unified off to use it).";
+        return nullptr;
     case Item::rearSnap:
         return v.movementMode != 0 ? "Set MOVEMENT MODE to HYBRID to use the rear snap." : nullptr;
     case Item::directionalFlips:
@@ -2560,6 +2601,10 @@ Values resetCategory(Category category, Values v) {
     return v;
 }
 int choice(Item item, const Values& v) {
+    if (item == Item::playStyle) {
+        const int preset = presetOf(v);
+        return preset < 0 ? static_cast<int>(presetCount) : preset;
+    }
     if (item == Item::nativeAnimation)
         return v.animatedMoves && v.animatedHybrid ? 1 : 0;
     if (const bool* on = switchOf(item, v))
@@ -2575,6 +2620,14 @@ int choice(Item item, const Values& v) {
     return best;
 }
 bool choose(Item item, int index, Values& v) {
+    // A preset sets every gameplay setting; CUSTOM is no values of its own.
+    if (item == Item::playStyle) {
+        if (index < 0 || index >= static_cast<int>(presetCount))
+            return false;
+        const Values before = v;
+        v = withPreset(v, static_cast<size_t>(index));
+        return !(v == before);
+    }
     if (item == Item::nativeAnimation) {
         if (index != 0 && index != 1)
             return false;
@@ -2662,6 +2715,9 @@ bool choose(Item item, int index, Values& v) {
         break;
     case Item::softRelease:
         v.softRelease = s[index];
+        break;
+    case Item::comfortVignette:
+        v.comfortVignette = s[index];
         break;
     case Item::slingshotSpeed:
         v.slingshotSpeed = s[index];
@@ -3196,6 +3252,7 @@ constexpr TabOnly tabOnly[] = {
     {"air_poses", &Values::airPoses, nullptr},
     {"directional_flips", &Values::directionalFlips, nullptr},
     {"air_fists", &Values::airFists, nullptr},
+    {"comfort_vignette", nullptr, &Values::comfortVignette},
     {"animated_web_grip", &Values::animatedWebGrip, nullptr},
     {"animated_punch_fists", &Values::animatedPunchFists, nullptr},
     {"web_hold_in_hand", &Values::webHoldInHand, nullptr},
@@ -3363,6 +3420,18 @@ constexpr TabOnly tabOnly[] = {
     {"wall_grip_jump_lock", &Values::wallGripJumpLock, nullptr},
     {"web_rope_grip", &Values::webRopeGrip, nullptr},
     {"level_head_lock", &Values::levelHeadLock, nullptr},
+    {"body_follows_view", &Values::bodyFollowsView, nullptr},
+    {"body_follow_fights", &Values::bodyFollowFights, nullptr},
+    {"body_follow_soft_deg", nullptr, &Values::bodyFollowSoftDeg},
+    {"body_follow_soft_ms", nullptr, &Values::bodyFollowSoftMs},
+    {"body_follow_hard_deg", nullptr, &Values::bodyFollowHardDeg},
+    {"view_jump_log", &Values::viewJumpLog, nullptr},
+    {"smooth_view_handoff", &Values::smoothViewHandoff, nullptr},
+    {"smooth_view_handoff_ms", nullptr, &Values::smoothViewHandoffMs},
+    {"smooth_view_handoff_speed_cm_s", nullptr, &Values::smoothViewHandoffSpeedCmS},
+    {"smooth_view_cap_mm", nullptr, &Values::smoothViewCapMm},
+    {"smooth_view_cap_cdeg", nullptr, &Values::smoothViewCapCdeg},
+    {"unified_handoff", &Values::unifiedHandoff, nullptr},
     {"swing_rope_weight_pct", nullptr, &Values::swingRopeWeightPct},
     {"swing_rope_drag_pct", nullptr, &Values::swingRopeDragPct},
     {"kick_lunge", &Values::kickLunge, nullptr},
@@ -3433,6 +3502,62 @@ Values withTabOnly(Values v, std::string_view text) {
             }
     }
     return sanitized(v);
+}
+namespace {
+// The presets' settings that launcher.ini keeps rather than spidy_vr.ini (launcher_profile.hpp's
+// launcherOption lines): the swing speed, a float here, apart.
+constexpr TabOnly launcherKept[] = {
+    {"arcade_webs", &Values::arcadeWebs, nullptr}, {"aim_markers", &Values::aimMarkers, nullptr},
+    {"air_webs", &Values::airWebs, nullptr},       {"flips", &Values::flips, nullptr},
+    {"weight", nullptr, &Values::weight},          {"flip_speed", nullptr, &Values::flipSpeed},
+};
+constexpr std::string_view swingSpeedKey = "swing_speed";
+const TabOnly* keyed(std::string_view key) {
+    for (const auto& s : tabOnly)
+        if (s.key == key)
+            return &s;
+    for (const auto& s : launcherKept)
+        if (s.key == key)
+            return &s;
+    return nullptr;
+}
+} // namespace
+bool presetKnows(std::string_view key) {
+    return key == swingSpeedKey || keyed(key) != nullptr;
+}
+Values withPreset(Values v, size_t preset) {
+    if (preset >= presetCount)
+        return v;
+    for (const auto& setting : gameplayPresetSettings) {
+        const int value = setting.values[preset];
+        if (setting.key == swingSpeedKey)
+            v.swingSpeed = static_cast<float>(value);
+        else if (const TabOnly* s = keyed(setting.key); s && s->flag)
+            v.*s->flag = value != 0;
+        else if (s)
+            v.*s->number = value;
+    }
+    return sanitized(v);
+}
+int presetOf(const Values& v) {
+    for (size_t preset = 0; preset < presetCount; ++preset) {
+        bool all = true;
+        for (const auto& setting : gameplayPresetSettings) {
+            const int value = setting.values[preset];
+            const TabOnly* s = keyed(setting.key);
+            const bool same = setting.key == swingSpeedKey ? std::lround(v.swingSpeed) == value
+                              : !s                         ? true
+                              : s->flag                    ? (v.*s->flag) == (value != 0)
+                                                           : v.*s->number == value;
+            if (!same) {
+                all = false;
+                break;
+            }
+        }
+        if (all)
+            return static_cast<int>(preset);
+    }
+    return -1;
 }
 Values withMovementDefaults(Values v, std::string_view text) {
     // The revision the text has seen: 0 when it names none (older than the
@@ -3712,6 +3837,23 @@ Values withMovementDefaults(Values v, std::string_view text) {
         if (v.animatedHead == 2)
             v.animatedHead = 1;
         // BETA3P MIGRATION END
+    }
+    if (seen < 28) {
+        // Revision 28 (0.8.7-na-beta3q; the owner, Nov 27, answer t158s981): BODY FOLLOWS VIEW comes on once (a new key);
+        // a 0 chosen after this revision stays. BODY FOLLOW IN FIGHTS stays as it is (off by default).
+        v.bodyFollowsView = true;
+        // VIEW JUMP LOG comes on once (logging only).
+        v.viewJumpLog = true;
+        // SMOOTH VIEW HANDOFF comes on once.
+        v.smoothViewHandoff = true;
+        // BETA3Q MIGRATION END
+    }
+    if (seen < 29) {
+        // Revision 29 (0.8.7-na-beta3s; the owner, Nov 28 t67u): UNIFIED HANDOFF comes on once (a new
+        // key); a 0 chosen after this revision stays. Off equals beta3r (the classic snap / place /
+        // glide / comfort-cap stack).
+        v.unifiedHandoff = true;
+        // BETA3S MIGRATION END
     }
     v.movementDefaults = movementDefaultsRevision;
     return sanitized(v);

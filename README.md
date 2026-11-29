@@ -1,6 +1,6 @@
 # SpidyVR Native Animation
 
-An experimental community extension of **Ilya Mezerowsky's SpidyVR 0.8.7** for
+An experimental community extension of **Ilya Mezerowsky's SpidyVR 0.8.8** for
 Marvel's Spider-Man Remastered. Insomniac's native animations supply locomotion
 while SpidyVR provides VR interaction and player-controlled upper-body actions.
 Inspired by **vrfloofy's first-person mod**. GPL-3.0; not endorsed by Ilya,
@@ -8,34 +8,30 @@ Insomniac, Sony or Marvel. Original authorship, support links and notices remain
 
 ## ⬇️ Download (players start here)
 
-**Get the current build from [Releases → Latest](https://github.com/tyronmiller55-spec/SpidyVR-NativeAnimation/releases/latest)**, the release marked **✅ CURRENT** (0.8.7-na-beta3p, Nov 26): `Spidy-0.8.7-na-beta3p-win64-b426479.zip`. Releases and builds marked **OLD** or superseded (including the 0.8.7-na-beta2 CURRENT `1418992` and every beta3 test zip) are replaced by it.
+**Get the current build from [Releases → Latest](https://github.com/tyronmiller55-spec/SpidyVR-NativeAnimation/releases/latest)**, the release marked **✅ CURRENT** (0.8.8-na-beta4, Nov 29): `Spidy-0.8.8-na-beta4-win64-4155d10.zip`. Releases and builds marked **OLD** or superseded (including the 0.8.7-na-beta3p CURRENT `b426479` and every beta3 test zip) are replaced by it.
 
-**Don't press the launcher's Update button:** it installs official Spidy 0.8.8 over Native Animation.
+**Don't press the launcher's Update button** if it offers a later official Spidy (0.8.9 or newer): it would replace Native Animation with official Spidy. Official 0.8.8 itself is not offered as an update, because this build is already on 0.8.8.
 
 1. Under **Assets**, download the `Spidy-…-win64-….zip` file (not "Source code").
-2. Extract the **entire** ZIP into a **new writable folder outside the game's install** (for example your Desktop). It unpacks to `Spidy-0.8.7-player-torso-b426479`. Never copy files into the Marvel's Spider-Man Remastered folder or mix them with an older Spidy folder.
+2. Extract the **entire** ZIP into a **new writable folder outside the game's install** (for example your Desktop). It unpacks to `Spidy-0.8.8-player-torso-4155d10`. Never copy files into the Marvel's Spider-Man Remastered folder or mix them with an older Spidy folder.
 3. Run **Spidy Launcher.exe** from that folder, open the **Native Animation** tab, and start VR, with the headset on and Meta Quest Link (or Virtual Desktop) running.
 
 Your own `spidy_vr.ini` carries over. Current features are on by default so you can try them (a switch you already turned off stays off). X and Y stay instant. No settings are required.
 
-## What's new in this build (b426479, Nov 26)
+On Meta Quest Link, set **Asynchronous Spacewarp** to **Disabled** in Oculus Debug Tool. This build only reminds you; it does not change the setting.
 
-Since the previous CURRENT build (`1418992`, 0.8.7-na-beta2):
+## What's new in this build (4155d10, Nov 29)
 
-- **Crash fix (beta3m):** the 0xC00000FD crash 20 to 30 s in, on Meta Quest Link 1.210 and SteamVR alike, is fixed. The VR thread now starts with a 16 MB reserved stack and the eye-frame history moved to the heap. (beta3j to beta3l also start the GPU bridge before the OpenXR session begins.)
-- **HEAD LEVEL is the default, and LEVEL keeps him with you (on):** with HYBRID and HEADSET FIRST (the defaults), LEVEL uses FULL's head lock. The view stays level and turns only with you (headset, right stick, snap realign, recenter), and after a dodge, roll, turn-around or landing the game turns Spider-Man back under your view. A fast dive no longer re-latches the view, and a steep look up no longer freezes it facing the wrong way. A saved FULL becomes LEVEL once; FULL is still a choice. Toggle: launcher Native Animation, Level keeps him with you.
-- **Smoothing clock fix:** the animated view's smoothing is timed on a precise clock and steps once a frame, and the eyes and hands read one shared level frame.
-- **Wall running is back (on):** near one of SpidyVR's walls you slide; push the stick toward the wall to blend into a wall run (WALL RUN PUSH). **Wall fling any way**, **sticky palms** (an open palm slows a slide or strokes you along), a **wall slide pose** for the legs, and **grip locks the wall jump** (A is held back while you grip; the A+B point jump still goes through).
-- **Grip-held handstands (on):** upside down near the floor, a squeezed grip locks the handstand; let go to push off or leap.
-- **The web in your fist (on):** a held line starts in the closed fist's channel, and the hand closes fully around it with the thumb tucked (rope grip).
-- **The thick white swing line is removed**; swings show only the game's own web.
-- **Webs:** full-length swing lines wrap round edges, work in both hands and while climbing, and pull on the swing with rope physics, with ROPE WEIGHT and ROPE DRAG sliders. Double tap and hold the reel trigger to pay a web out (REEL OUT). Air systems work while swinging.
-- **Walls and jumps:** the point jump cancels wall grabs; walls no longer stick you until you grip them (GRIP TO STICK); double-tap A turns you upside down.
-- **Showtime:** the automatic camera is split by kind (finishers, the game's web strikes), with how-often controls; SpidyVR's own punches no longer trigger it.
-- **Kicks:** an air kick at an enemy just out of reach lunges you at him; kicks chamber, lean and carry your travel, with a target ring, a ground lunge, a rebound, a rope assist and a controller tick when one starts.
-- **Crime Run** is in the package, **off by default**.
+Since the previous CURRENT (`b426479`, 0.8.7-na-beta3p):
 
-Every new piece has its own switch, on by default; a switch you already turned off stays off. Everything from beta2 is still in (headset-first view, SpidyVR's air, NA · tabs and Help, Showtime, point jump, kicks, air dodge, hand grab, wall brake, grip fling, tethers). Wall jump sound stays SOUND A.
+- **Built on official Spidy 0.8.8:** first-time VR setup and the comfort vignette are in. Showtime's own vignette is kept as a separate effect.
+- **Unified handoff (on):** the incoming body is already posed to your headset before the switch, control swaps in one frame, your momentum carries into the next, and you get control back within a few frames. The view stays 1:1 with your head. It never writes view yaw. Off of UNIFIED HANDOFF plays like beta3r (except a web already out no longer predicts a landing mid-swing).
+- **The body stays with you:** after a switch, the drawn body stays under the headset until the gap closes, instead of being left a metre away in a "getting ready" pose.
+- **Smoother landings and mid-air cuts:** the view follows where you actually went after a cut, the landing hold lets go once his heading matches yours (or after 200 ms), and a landing waits for real touchdown instead of being predicted early or mid-swing.
+- **Smoother physics webs:** while a web is taut, rope physics no longer fight the swing's pull toward the anchor (that was the mid-swing jitter). The hanging-line pull eases out over 80 ms when the line goes taut, and a taut web stays taut until it is really slack. A slack web still gets the full rope pull.
+- **ASW reminder:** on Meta's runtime, the launcher and start log point you at the Asynchronous Spacewarp switch. The setting is not changed for you.
+
+Everything from beta3p is still in (the Meta 1.210 / SteamVR stack-overflow crash fix, HEAD LEVEL with Level keeps him with you, the smoothing clock, wall running with sticky palms and wall fling, grip-held handstands, the web in your fist, rope-physics webs, kicks, Crime Run off by default, and the rest of the beta3 line). Every new piece has its own switch, on by default; a switch you already turned off stays off. Wall jump sound stays SOUND A.
 
 ## Controls (new and changed)
 
@@ -63,11 +59,12 @@ Every new piece has its own switch, on by default; a switch you already turned o
 
 - In the headset: the **NA ·** tabs, including **NA · HELP**. Y RESET ALL on an NA tab resets only that tab.
 - In the launcher: the **Native Animation** tab (NA rows marked in cyan), with the same Help pages.
-- Details: [NA Help](docs/NA_HELP.md) · [beta3 checklist](docs/NA_BETA3.md) · [Showtime](docs/SHOWTIME.md) · [Showtime camera](docs/SHOWTIME_CAMERA_COLLISION.md) · [Point jump](docs/POINT_JUMP.md) · [Air kicks](docs/AIR_KICKS.md) · [Grip, fling and hand grab](docs/GRIP.md) · [Tethers](docs/TETHERS.md) · [Handstand](docs/HANDSTAND.md) · [Ownership](docs/OWNERSHIP.md) · [Changelog](docs/CHANGELOG.md).
+- Details: [NA Help](docs/NA_HELP.md) · [beta4 checklist](docs/NA_BETA4.md) · [beta3 checklist](docs/NA_BETA3.md) · [Showtime](docs/SHOWTIME.md) · [Showtime camera](docs/SHOWTIME_CAMERA_COLLISION.md) · [Point jump](docs/POINT_JUMP.md) · [Air kicks](docs/AIR_KICKS.md) · [Grip, fling and hand grab](docs/GRIP.md) · [Tethers](docs/TETHERS.md) · [Handstand](docs/HANDSTAND.md) · [Ownership](docs/OWNERSHIP.md) · [Changelog](docs/CHANGELOG.md).
 
 ## Known limits
 
-- The owner played beta3p on Nov 26, 2026 and approved it as CURRENT ("Ok, this is fine"). Earlier the same day he confirmed beta3m's crash fix ("No MDMP, game ran fine"). It is still a beta; if something feels off, press **Copy for Discord** above the launcher's session log and post it with the newest files from the reports folder on the Spidy Discord.
+- The owner played beta3x on Nov 29, 2026 (the motion in this build) and asked for it as CURRENT on official 0.8.8 ("That's it. You did it."). It is still a beta. Leftover oddness to polish: **point jumps**, **walking on beams**, and **high-speed or heavy landings**. **Kicks** and **handstands** still need work.
+- If something feels off, press **Copy for Discord** above the launcher's session log and post it with the newest files from the reports folder on the Spidy Discord.
 - **Kicks rarely land on enemies in the logs so far.** They fire and animate; a session kicking real thugs will show why.
 - **The wall pieces work on SpidyVR's own walls only;** the game's own wall crawl and wall run are unchanged. The wall slide pose is an approximation of the classic crouch.
 - **In LEVEL, dodges don't roll the view** (the view stays level by design). The turn-back after moves needs HYBRID and HEADSET FIRST, the defaults.
@@ -77,18 +74,17 @@ Every new piece has its own switch, on by default; a switch you already turned o
 ## Current integrated source
 
 This cumulative snapshot contains working source
-[`b4264797406743020969c19bdc7ddb42f2e2b475`](https://github.com/tyronmiller55-spec/SpidyVR/commit/b4264797406743020969c19bdc7ddb42f2e2b475)
-(branch `feat/087-next`), the testers' CURRENT 0.8.7-na-beta3p build. Runtime, tests and
-build tools match `b426479` exactly. Only this README,
+[`4155d1019f9e7d4350a76daae4f4929bc3cf9045`](https://github.com/tyronmiller55-spec/SpidyVR/commit/4155d1019f9e7d4350a76daae4f4929bc3cf9045)
+(branch `feat/088-na-beta4`), the testers' CURRENT 0.8.8-na-beta4 build, official 0.8.8 (`cf0b279`) plus the Native Animation line through beta3x. Runtime, tests and
+build tools match `4155d10` exactly. Only this README,
 [publication provenance](docs/NATIVE_ANIMATION_085_PROVENANCE.md)
 and the deliberate omission of the release workflow differ. Publication history
 is retained.
 
-The released ZIP was built from `b426479` by
-[this Windows run](https://github.com/tyronmiller55-spec/SpidyVR/actions/runs/45896082078)
-(CI CTest and Python protocol tests passed; core tests 995/997 locally under Wine, the two
-misses being Wine-only target-scan checks); SHA256
-`3e725db0fd5f5161f5ea50087dd23c193c6c874c90afcd16326add37a471221f` (18,640,598 bytes).
+The released ZIP was built from `4155d10` by
+[this Windows run](https://github.com/tyronmiller55-spec/SpidyVR/actions/runs/46312893113)
+(CI CTest and Python protocol tests passed); SHA256
+`fd13031acb548ff55ee7195ecdb4478f881697cebddb518277c7f71835bbafc6` (19,168,019 bytes).
 
 ### Native Animation foundation (from earlier builds, still included)
 

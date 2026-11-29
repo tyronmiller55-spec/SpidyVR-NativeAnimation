@@ -3,6 +3,174 @@
 Every build, newest first, with what changed, why, and what was measured.
 Per-check results are in [VALIDATION.md](VALIDATION.md).
 
+**0.8.8-na-beta4 (November 29, after the owner's t76u: "That's it. You did it. That's CURRENT,
+let's rebase to 0.8.8"; branch `feat/088-na-beta4`, on official 0.8.8 `cf0b279` plus the NA line
+through beta3x):** Native Animation Beta 4, and the new CURRENT. Built from official 0.8.8 (first-time
+VR setup and a comfort vignette) with every NA change through the November 29 beta3x playtest. The
+CI zip is the one with the bHaptics key; local test zips still compile that key off.
+([checklist](NA_BETA4.md)). Settings revision stays 29. Off of UNIFIED HANDOFF still equals beta3r
+(except a web already out no longer predicts a landing mid-swing). Off of ROPE PHYSICS ON THE SWING
+still applies no pull.
+
+- **This is Current, on official 0.8.8.** The November 29 beta3x session (`2389c77`, Quest Link 1.210,
+  UNIFIED HANDOFF on, ASW off, ~11.5 minutes, median 72 fps) closed on a normal window close. The
+  owner called it the smoothest and most exhilarating 13 minutes he had played, locked in the whole
+  time, and asked for it as CURRENT on 0.8.8. Official 0.8.8's first-time VR setup and comfort
+  vignette are in. The version label is `0.8.8-na-beta4`, so the launcher does not offer official
+  0.8.8 as an update. A later official Spidy (0.8.9 or newer) would still show as an update, and
+  that button would replace Native Animation with official Spidy.
+- **Since the previous CURRENT (0.8.7-na-beta3p):** unified handoff (the incoming body is posed to
+  the headset, the swap is one frame, momentum on the next, release within a few frames; off equals
+  beta3r), the body stays with the headset, mid-air view fights and a landing hold that never ended
+  are fixed, predicted landings no longer fire early or mid-swing, physics webs pull along the arc
+  without fighting the taut web, web grip / punch fists / web in hand, the Meta 1.210 stack-overflow
+  crash is fixed, and an advice-only ASW tip shows on Meta's runtime.
+
+**0.8.7-na-beta3x (November 29, after the owner's t75u "Lot's of jitter, head drift, and delayed
+landings but, the general motion is smoother than ever"; branch `feat/087-next`, on beta3w):** a test
+package built **locally** (no GitHub Actions minutes).
+([checklist](NA_BETA3.md#beta3x-mid-air-view-fights-a-hold-that-never-ended-and-early-predicted-landings)).
+No new setting; revision stays 29. Off of UNIFIED HANDOFF still equals beta3r. Off of ROPE PHYSICS ON
+THE SWING still applies no pull. CURRENT is unchanged (beta3p).
+
+- **Mid-air view fights, a landing hold that never ended, and early predicted landings.** The Nov 29
+  beta3w session (`103446`, `901b039`, ~13 min, 72 fps, same rope and handoff settings as beta3t) had
+  the hanging-line snap gone: 1081 `rope residual:` lines, 427 slack 5 cm crossings, pull at a
+  crossing median 0.00 m/s² (max 0.47). The jitter that was left was mid-air view continuity. During
+  194 swings there were 1145 anchor jumps (6.2/s, median 0.567 m, p90 0.908, max 2.53), the same rate
+  as beta3v2. A one-frame 0.4 m cut froze the travel reference, and `continuityShown` then held the
+  eyes to that stale path on every later cut, so the swing and the view fought. This build adopts the
+  travel that actually happened after a cut, and it only holds the eyes to a path while the tracked-eye
+  hold is on, not on every mid-air jump. 17 of 37 predicted-landing T→G swaps bounced back to VR
+  within 400 ms (median 16 ms), 7 of those while a web was out at 25–32 m/s. With UNIFIED HANDOFF on,
+  predicted landing is off (the landing is the touchdown). A web already out never predicts, even
+  with the toggle off. After a T→G the swap was already aligned (land +0 pos median 3.4 cm, heading
+  2.1°), but the hold waited for `passPose` (pos ≤ 5 cm). The animation then ran and the gap grew
+  (land +5 pos median 0.42 m; settled vr→anim head gap median 1.26–1.46 m), so the hold never ended.
+  That is the head drift and the delayed landing. 23 of 37 predicted T→G swaps were 188 ms *before*
+  touchdown. The T→G hold now ends on a heading match, or at 200 ms, not on a growing body residual.
+  G→T is unchanged (it already passed at +5). The heading is never written.
+
+**0.8.7-na-beta3w (November 29, after the owner's t74u "Feels better, but the jitter is still there";
+branch `feat/087-next`, on beta3v2):** a test package built **locally** (no GitHub Actions minutes).
+([checklist](NA_BETA3.md#beta3w-hanging-line-pull-eases-off-when-the-web-goes-taut)). No new setting; revision stays 29.
+Off of UNIFIED HANDOFF still equals beta3r. Off of ROPE PHYSICS ON THE SWING still applies no pull. CURRENT is
+unchanged (beta3p).
+
+- **Hanging-line pull eases off when the web goes taut.** beta3v stripped the radial part of the hanging
+  pull while a game web was taut, and the owner said swings felt better, but the jitter was still there.
+  The Nov 29 beta3v2 session (`082236`, `f5604e8`, ~11 min, 72 fps, same rope settings as beta3t) still had
+  202 swings, 100 with a hanging pull (median most-pull 0.30 m/s², max 2.96, 63.4 s of pulling) — the let-go
+  line records the raw hanging pull, so those peaks were unchanged. 80 slack-threshold crossings showed up
+  even in the sparse reel log (55 swings had both a taut and a slack sample). When taut-under-load took
+  slack under 5 cm, the pull snapped to zero in one frame instead of easing out over the same 80 ms as the
+  ease in. A web hovering around the 5 mm taut test also flipped the radial filter on and off. This build
+  eases the pull down when the line goes taut, and a taut web stays taut until it is 5 cm slack. The
+  console adds throttled `rope residual:` lines (slack, tautness, tension, pull, and a mark when slack
+  crosses 5 cm). Mid-air view-anchor leftovers are still a separate polish item (this session: about 5–6
+  per second of swing, median about 0.58 m, cap off in the air); this fix does not change them.
+
+**0.8.7-na-beta3v2 (November 28, after the owner's t73u "side-by-side configuration is incorrect";
+branch `feat/087-next`, same game code as beta3v):** a local test package (no GitHub Actions minutes).
+The hanging-line pull fix is unchanged. CURRENT is still beta3p.
+
+- **Local launcher loads on Windows.** beta3v (and beta3u) were local clang-cl zips. CMake's
+  `vs_link_exe` embeds `launcher.manifest` with `/MANIFEST:EMBED` and `/MANIFESTINPUT`, but not
+  `/MANIFESTUAC:NO`. lld-link then merged its default UAC fragment and wrote
+  `requestedExecutionLevel` attributes as `ms_asmv1:level` / `ms_asmv1:uiAccess`. Windows SxS
+  rejected that (error 14001). The local build now passes `/MANIFESTUAC:NO` so the repo manifest
+  is the only one, and the pack step fails if a shipped PE has a broken manifest or an unexpected
+  CRT import (checked against the last CI zip).
+
+**0.8.7-na-beta3v (November 28, after the owner's t71u note on physics-based webs; branch `feat/087-next`, on
+beta3u):** a test package built **locally** (no GitHub Actions minutes).
+([checklist](NA_BETA3.md#beta3v-hanging-line-pull-does-not-fight-the-taut-web)). No new setting; revision stays 29.
+Off of UNIFIED HANDOFF still equals beta3r. Off of ROPE PHYSICS ON THE SWING still applies no pull. CURRENT is
+unchanged (beta3p).
+
+- **Hanging-line pull stays on the swing's arc.** The hanging slack's weight, fling and drag still pull
+  you (`swing_rope_physics`, as in the beta3t session: on at 50%, weight 100%, drag 50%, stable steps and
+  taut under load on, elastic web 3). A taut game web already owns the line toward its anchor (the taut /
+  elastic constraint). Adding the hanging pull on that same axis left the body jittering between the path
+  with rope physics and the path without. This build drops only the radial part while the web is taut; a
+  slack web still gets the full pull. 100 of 203 swings in the beta3t session had a measured pull (median
+  0.27 m/s², max 2.89, 61 s of pulling). Mid-air view-anchor leftovers (about 5–6 per second of swing,
+  median about 0.5 m, cap off in the air) are a separate, already-known polish item and are not this fix.
+
+**0.8.7-na-beta3u (November 28, after the owner's t70u playtest of beta3t; branch `feat/087-next`, on
+beta3t):** a test package built **locally** (no GitHub Actions minutes).
+([checklist](NA_BETA3.md#beta3u-handoff-polish-after-beta3t)). No new setting; revision stays 29.
+Off of UNIFIED HANDOFF still equals beta3r. CURRENT is unchanged (beta3p).
+
+- **Handoff polish.** beta3t attached the body and felt fantastic, with leftover pops. A 178 deg
+  heading with a 3 cm body was logged as a teleport and passed; a heading flip is now a miss, and
+  only a 3 m position or shown jump is a teleport. The tracked-eye hold stays on through the
+  machine's few frames (N..N+5) so the first animation head-follow step cannot come through as a
+  18–50 deg view yaw pop. Residual is the animation headbone vs the headset (actorLookYaw on
+  row-2 forward). While the hold is on, a leftover position step is held to the eyes' path, same
+  as mid-air continuity. The heading is never written.
+
+- **Local Windows test zips.** `/workspace/spidy-local-build.sh <label>` builds the player zip on
+  this box (clang-cl + lld-link + xwin). CI is only for a CURRENT publish. See
+  [DEVELOPMENT-local-build.md](DEVELOPMENT-local-build.md).
+
+**0.8.7-na-beta3t (November 28, after the owner's t69u playtest of beta3s; branch `feat/087-next`, on
+beta3s):** a test package
+([checklist](NA_BETA3.md#beta3t-the-body-stays-with-the-headset)). No new setting; revision stays 29.
+Off of UNIFIED HANDOFF still equals beta3r. CURRENT is unchanged (beta3p).
+
+- **Body stays with the headset.** beta3s made the view 1:1 and infinitely smoother, but the drawn body
+  was left a metre off. The swap had stayed in prepare for the rest of the stint (the log compared a
+  carried swing to an unmeasured headset speed of zero, and a 1 m head gap was hidden as a few
+  centimetres of level feet). The owner had already flipped, so the body drifted further away. This
+  build swaps at once, measures the head in 3D, and keeps the SpidyVR body drawn on the headset until
+  his head is already under it. Then the animation body can take over with no jump. Residual lines
+  still mark pass or miss.
+
+**0.8.7-na-beta3s (November 28, the owner's t67u unified handoff rework and t66u/t67u ASW advice;
+branch `feat/087-next`, on beta3r):** a test package
+([checklist](NA_BETA3.md#beta3s-unified-handoff-and-asw-advice)). Settings revision 29: UNIFIED HANDOFF comes on
+once; a 0 chosen after it stays, and that off path equals beta3r. CURRENT is unchanged (beta3p).
+
+- **Unified handoff** (`unified_handoff=1`). A switch to or from Native Animation pre-poses the incoming body
+  to the headset's position, heading and speed, swaps authority in one frame, keeps that momentum on the next
+  frame, and releases within a few frames. The shown eyes stay 1:1 with the headset (VR incoming uses
+  `adoptEyes` on the shown eyes, not a lock-to-feet that left a ~1.18 m gap). Mid-air anchor jumps (swings,
+  zips, SpidyVR's air) are held for one frame with no leftover offset — not the beta3q cap. Landing snap, place,
+  glides, takeover blends and the Smooth view comfort cap are idle while this is on (those rows still apply
+  when it is off). Each switch writes a `handoff residual:` line (position, heading, speed and the shown step
+  at the swap and the next few frames) to the session log. The headset heading is never written.
+- **ASW advice (advice only).** When the session uses Meta's runtime, the launcher, the start log and the start
+  console point to Oculus Debug Tool > (PC) Asynchronous Spacewarp = Disabled. The game never writes that
+  setting.
+
+**0.8.7-na-beta3r (November 28, the owner's t161u and his answer t162s1012 "Fix it: cap only real landing
+switches"; branch `feat/087-next`, on beta3q):** a test package
+([checklist](NA_BETA3.md#beta3r-smooth-view-handoff-the-cap-only-on-a-real-landing-switch)). No new setting; revision
+stays 28. CURRENT is unchanged (beta3p).
+
+- **Smooth view handoff cap fix.** The 2 cm / 1 degree comfort cap only holds a real handoff (an owner switch, a
+  landing snap or place, a blend, a latch, a guard, or the first 0.6 s after a switch). A swing, a zip, a head-seat
+  reseat and SpidyVR's air are no longer capped; a leftover offset is dropped so the head cannot sit off the body.
+  The spring is unchanged. Off still plays as beta3p. The owner's restore ini leaves this switch off: turn
+  `smooth_view_handoff` on to try the fix.
+
+**0.8.7-na-beta3q (November 27, the owner's t157u/t158u and his answer t158s981 "Build body follows view, Build
+smooth view handoff with comfort cap, Add the view jump log"; branch `feat/087-next`, on beta3p):** a test package
+([checklist](NA_BETA3.md#beta3q-body-follows-view-smooth-view-handoff-the-view-jump-log)). Settings revision 28: the
+three new switches come on once; off of each equals beta3p. CURRENT is unchanged (beta3p).
+
+- **Body follows view** (`body_follows_view=1`). With HYBRID and HEADSET FIRST on the ground, when you look 60 degrees
+  away for 0.4 s (or 100 at once) the game's own turn-in-place turns Spider-Man to face where you look; where it
+  can't yet, his drawn body is turned (pose only) so the view is never more than 90 degrees off it. Never on walls,
+  in Showtime or in SpidyVR's air; the left stick wins; the view is never moved. `body_follow_fights` (off) lets the
+  hard catch turn him in a fight's tail too.
+- **Smooth view handoff** (`smooth_view_handoff=1`). A handoff's view change glides out over about 300 ms with its
+  speed carried (at most 1.5 m/s), and while a handoff is under way no more than 2 cm or 1 degree your head didn't
+  make reaches the eyes in a frame. Outside a handoff nothing is capped.
+- **View jump log** (`view_jump_log=1`). Logging only: every frame the view moves more than 2 cm or 1 degree that
+  your head didn't move gets a `view jump:` line with its cause.
+
 **0.8.7-na-beta3p (November 26, the owner's t151u and "Build A and make LEVEL the default, Build the smoothing
 clock fix"; branch `feat/087-next`, on beta3o):** a test package
 ([checklist](NA_BETA3.md#beta3p-level-keeps-him-with-you-head-level-by-default-the-smoothing-clock-fix)).
@@ -339,6 +507,108 @@ as one hand's load. `hand_grab_class_rules` (ini, on; only with `hand_grab=1`).
 No new game address or class name. [GRIP.md](GRIP.md)
 
 **Latest build (November 16): fixes from the players' reports on 0.8.6 and
+
+**First-time VR setup and comfort vignette**
+
+- **SPIDY VR SETUP** opens from the title screen after first-time profile selection. Choose a play style, web button, turning, seated mode, height, cutscenes, comfort vignette and body calibration in the game's Settings. Existing players can reopen setup from the launcher's Options > Setup.
+- **PLAY STYLE** applies the Arcade, Balanced and Pro presets in the headset. Arcade and Balanced allow webs in open air, while Pro requires a surface.
+- **COMFORT VIGNETTE** offers four levels. The view darkens at the edges during fast movement and smooth turns, then opens again as you slow down.
+- **CUTSCENES** switches between the game screen and first-person view from the in-game VR settings.
+
+**Latest build (November 22): what the players' reports on 0.8.7 needed
+said.** Four reports ended in a line that told the player nothing to do.
+
+- **Linux: the C++ runtime in the game's Proton prefix.** "A lot of Linux
+  users have issues with getting the spidy mod to run ... The script will
+  tell the user that the headset is not connected" (der_pelikan, 0.8.7;
+  Bunbun12345 and runaofspades the same, and GitHub #50). Their runtime
+  found the headset (`PROTON_LOG=1` showed `WiVRn HMD`), and
+  `protontricks 1817070 -q vcrun2017 vcrun2022` ended it for all three.
+  Spidy's modules and headset probe are built with MSVC 14.40 or later and
+  need Microsoft's C++ runtime at least that new. On Windows the launcher
+  checks it and offers the installer; under Proton the launcher does not
+  run, and Wine's own stand-in is not enough. The session now reads the
+  runtime it would load (`xr_runtime.cpp_runtime_problem`): one older than
+  14.40, missing, or Wine's own (no version) is a WARNING before the
+  headset is looked for, and is added to the error when none is found,
+  with the protontricks line under Wine and the installer on Windows.
+  LINUX.md has it as a setup step.
+- **"Game GPU does not match OpenXR GPU" names both cards and what to
+  set.** A Pico 4 Ultra on SteamVR (0.8.6) ended with that line alone. The
+  game drew on another graphics card than the one SteamVR uses: a laptop's
+  two, or a desktop's built-in one with the monitor on it. The message now
+  names both (`xr_session.cpp`, `adapterName`), and the session adds a
+  "Spidy VR unavailable" line, which the launcher shows: Windows Settings >
+  System > Display > Graphics, Spider-Man.exe at High performance, or the
+  monitor on the graphics card.
+- **A module the game did not load says why.** "Bridge failed to load from
+  the expected staging path" (0.8.7, Virtual Desktop) was all a player had.
+  Now the session says which module, Windows' own error when the same file
+  does not load outside the game either, and a C++ runtime the game holds
+  that is older than 14.40 or from outside Windows' folder (another
+  program's copy, which every module loaded after it gets). It names an
+  antivirus too, which blocks or removes unsigned files.
+- **Steam Input, more symptoms.** A that did not jump on the ground (it did
+  in the air, or with X held) and a phone that closed at the menu button
+  (0.8.7, Quest 3 on Virtual Desktop) ended with Steam Input off for the
+  game, as Klibo told that player. PLAYERS.md lists them with the old
+  ones. Why Steam Input does this is still not known: no report of it yet
+  carries 0.8.7's line naming a controller that holds a button.
+
+What ran: the Python protocol suites (new: the runtime's version under
+Windows and Wine, the two-card advice, the load refusal). Not run: the game,
+a headset, Proton, or a PC with two graphics cards.
+
+**Also in this build: the game's tutorials in VR words.** The game teaches
+its controls in its own text: help lines in play, hint cards, loading tips,
+the Moves List and the skills ("Hold LT and tap RB to fire webs and seal
+the leaks"), and its HUD prompts and hint cards name buttons by Xbox
+icons. A VR player has no bumpers, D-pad or stick clicks for most of those.
+
+- **668 of the game's texts have a VR wording** (`src/vr_texts.tsv`), its
+  buttons written out in plain text and the motion said where VR plays it
+  its own way: "Hold your left trigger and pull your right one to fire
+  webs and seal the leaks", "Raise a hand beside your head and pull its
+  trigger to scan the room", "Push the right stick straight up and hold it
+  to zip to a point", "Throw a fast fist at an enemy to attack", "Swing a
+  fist up into an enemy to launch them into the air", "Y: Interact",
+  "Press A to continue". A help line names the VR control that sends the
+  button the game waits for while the line is up (NamedPress), or Spidy's
+  own gesture for it; where a punch is the game's X while it asks (a
+  takedown, a counter) or a quick step aside its dodge, the line says so.
+  Tips, the Moves List and the skills say how VR plays the move. Left as
+  the game wrote them: the controls, accessibility and key binding screens,
+  the menus' bare button names, and four lines no VR control is known for.
+- **How.** Every text of the game goes through one function, the table's
+  lookup by hash (`0x1748d90`), under both the lookup by hash
+  (`0x1749970`) and the one by tag (`0x1749a20`). The help lines take the
+  one by tag, which is why the October 13 reading never saw them in
+  `0x1749970`. `game_menu` hooks it, and a text comes back in VR wording
+  only where the game's words are the English the wording was written for,
+  so another language or a game update keeps the game's own. What a line in
+  VR wording asks for is still read from the game's English (`vr_texts::
+  asked`), so the triggers still send its LT and RB. On in a VR session
+  with the prompts read, on the game screen too (hint cards and loading
+  tips show there); off with SWITCH TO GAME SCREEN and with
+  `--no-prompt-help`. Each text given counts in the report's prompt
+  `rewrites` and puts `VR text TAG` in its timeline.
+- **The game's texts, read from its archives.** `tools/game_texts.py`
+  reads `asset_archive` with no game running (the toc, the DSAR archives'
+  LZ4 blocks, the localization asset; REFERENCE.md has the layout): `dump`
+  writes all 57,403 English texts and the 1,509 tutorial, help and prompt
+  texts to `reports/game-texts/`, `table` builds the wording table from the
+  TSV, `check` tells whether a game update changed a line it replaces.
+
+What ran for the tutorials: core tests 841/841 and the Python suites
+(new: `game_texts_protocol_tests.py`); in the game with no headset
+(`tools/probe_vr_texts.py`), every text given in VR wording through both
+of the game's lookups (664 of the 668 run; the last four are keyboard
+lines), loading tips shown in VR wording on the loading screen, the Moves
+List in plain text, and in a new game's first mission the swing
+tutorial's help panel in VR wording (VALIDATION.md). Not run: a headset,
+and a HUD prompt such as "Y: Interact" seen on screen.
+
+**November 16: fixes from the players' reports on 0.8.6 and
 GitHub issues #81 and #84.**
 
 - **X at a mailbox or a manhole cover is the game's.** "Can't catch pigeons

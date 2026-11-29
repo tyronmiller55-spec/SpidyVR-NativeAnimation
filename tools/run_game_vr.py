@@ -303,6 +303,24 @@ def device_lost_advice(reason, play_frames):
             'display; the newest graphics driver. If it happens again, post the session report in #spidy-bugs '
             'on Discord (press Reports, zip the three newest game-vr- files).')
 
+
+def gpu_mismatch_advice(message):
+    """The console's line when VR could not start because the game draws on another graphics card than the
+    one the headset's runtime uses (xr_session.cpp names both), or None for any other XR message. A PC with
+    two cards: a laptop's, or a desktop's built-in one with the monitor on it (a Pico 4 Ultra on SteamVR,
+    November 16: the message alone, which told the player nothing to do)."""
+    found = re.match(r"Game GPU does not match OpenXR GPU(?:: the game draws on (.*), the headset's runtime "
+                     r"on (.*)\.)?$", message or '')
+    if not found:
+        return None
+    game = found[1] if found[1] and found[1] != 'unknown' else None
+    headset = found[2] if found[2] and found[2] != 'unknown' else None
+    return ('Spidy VR unavailable: this PC has two graphics cards, and the game started on '
+            f"{game or 'one'} while your headset's VR runtime uses {headset or 'the other'}. In Windows Settings > "
+            "System > Display > Graphics, add Spider-Man.exe from the game's folder and set it to High "
+            f"performance{f' ({headset})' if headset else ''}, close the game, then press START VR. On a desktop "
+            'PC, plug the monitor into the graphics card rather than the motherboard.')
+
 # Windows' own libraries, by name. A program loads a library from its own folder first, so a file with
 # one of these names beside Spider-Man.exe is neither Windows' nor the game's, whose folder holds none of
 # them: it is how another mod, an overlay or a trainer gets into the game, and it takes the calls the
@@ -490,23 +508,51 @@ def accepted(result):
                 result.get('game_entries_restored') and result.get('xr_stop') == 0 and result.get('bridge_stop') == 0)
 
 
+ASW_ADVICE = (
+    'On Meta Quest Link, set Asynchronous Spacewarp to Disabled in Oculus Debug Tool '
+    '(Service > (PC) Asynchronous Spacewarp). This is advice only; the game does not change that setting.'
+)
+
+
+def asw_advice_line(runtime_name):
+    """A start-console line when this session's runtime is Meta's (Quest Link). None otherwise.
+
+    Advice only: the game never writes the Oculus Debug Tool setting.
+    """
+    if re.search(r'oculus|meta quest|meta horizon', runtime_name or '', re.I):
+        return ASW_ADVICE
+    return None
+
+
 def preflight(requested):
     """The session's OpenXR runtime, once it has a headset: the one asked for, or by default ('auto') the one
     the headset is connected to (xr_runtime.detect). No session is started. Returns (manifest, what the
-    report says about it)."""
+    report says about it). An old or missing C++ runtime is said first, and again with the error when no
+    headset is found: the probe cannot start without it (under Proton the launcher's own check never runs)."""
     automatic = not requested or str(requested).lower() == 'auto'
-    if not automatic:
-        manifest = xr_runtime.choose(requested)
-        runtime = xr_runtime.name(manifest)
-        print(f'VR runtime: {runtime} ({manifest}).', flush=True)
-        found, said = xr_runtime.probe(manifest)
-        if not found:
-            raise RuntimeError(f'{said} Connect your headset in {runtime} before starting Spidy VR.')
-    else:
-        manifest, said = xr_runtime.detect(say=lambda line: print(line, flush=True))
-        runtime = xr_runtime.name(manifest)
-        print(f'VR runtime: {runtime} ({manifest}), found automatically.', flush=True)
+    runtime_problem = xr_runtime.cpp_runtime_problem()
+    if runtime_problem:
+        print(f'WARNING: {runtime_problem}', flush=True)
+    try:
+        if not automatic:
+            manifest = xr_runtime.choose(requested)
+            runtime = xr_runtime.name(manifest)
+            print(f'VR runtime: {runtime} ({manifest}).', flush=True)
+            found, said = xr_runtime.probe(manifest)
+            if not found:
+                raise RuntimeError(f'{said} Connect your headset in {runtime} before starting Spidy VR.')
+        else:
+            manifest, said = xr_runtime.detect(say=lambda line: print(line, flush=True))
+            runtime = xr_runtime.name(manifest)
+            print(f'VR runtime: {runtime} ({manifest}), found automatically.', flush=True)
+    except RuntimeError as error:
+        if runtime_problem:
+            raise RuntimeError(f'{error} {runtime_problem}') from error
+        raise
     print(said, flush=True)
+    advice = asw_advice_line(runtime)
+    if advice:
+        print(advice, flush=True)
     headset = next((line[len('Headset available: '):].split(';')[0] for line in said.splitlines()
                     if line.startswith('Headset available: ')), None)
     eye = re.search(r'^Recommended eye 0: (\d+)x(\d+)', said, re.M)
@@ -667,6 +713,7 @@ def start_settings(a):
                 snap_turn=a.snap_turn, smooth_turn=a.smooth_turn, haptics=a.haptics, screen_size=a.screen_size,
                 flips=a.flips, flip_speed=a.flip_speed, trigger_webs=a.trigger_webs, hud=a.hud,
                 stand_on_walls=not a.no_stand_on_walls, screen_depth=a.screen_depth, arcade_webs=a.arcade_webs,
+                first_person_cutscenes=a.first_person_cutscenes, first_setup=not a.no_first_setup,
                 body_haptics=a.body_haptics, eye_height_mm=a.eye_height, arm_length_mm=a.arm_length,
                 calibration_prompt=not a.no_calibration_prompt)
 
@@ -951,6 +998,8 @@ def prompts_line(word):
 
 # The T-pose calibration's phases and what its panel asks for (body_calibration.hpp Phase, Hint).
 CALIBRATION_PHASES = {0: 'none', 1: 'waiting', 2: 'holding', 3: 'done'}
+# The first-time setup's state (game_menu::Setup): the pause menu's Settings opened by Spidy on SET UP SPIDY VR.
+SETUP_STATES = {0: 'off', 1: 'armed', 2: 'opening', 3: 'showing', 4: 'done'}
 CALIBRATION_HINTS = {0: None, 1: 'tracking', 2: 'stand_up', 3: 'arms_out', 4: 'straight', 5: 'look_ahead',
                      6: 'triggers', 7: 'still', 8: 'floor'}
 
@@ -1194,9 +1243,15 @@ def snapshot(game, address):
                                        trigger_webs=bool(flags & 64), hud=hud,
                                        stand_on_walls=bool(flags & 128),
                                        screen_depth=screen_depth, arcade_webs=bool(flags & 512),
+                                       first_person_cutscenes=bool(flags & 1024),
+                                       first_setup=not calibration_flags & 2,
                                        eye_height_mm=eye_height, arm_length_mm=arm_length,
                                        calibration_prompt=not calibration_flags & 1),
                       setting_changes=changes,
+                      first_setup=dict(state=SETUP_STATES.get(calibration_flags >> 8 & 0xff,
+                                                              calibration_flags >> 8 & 0xff),
+                                       flow='title' if calibration_flags & 4 else 'pause',
+                                       builds=calibration_flags >> 16 & 0xff),
                       calibration=dict(phase=CALIBRATION_PHASES.get(phase, phase),
                                        hint=CALIBRATION_HINTS.get(hint, hint), progress=round(progress, 3),
                                        done=calibrations, skipped=skips, reach_m=[round(r, 3) for r in reach]))
@@ -2500,8 +2555,9 @@ def main():
                    help="Cutscenes and story moments play in 3D around the player, from inside Spider-Man's head "
                         '(loaded as they play), instead of on the game screen')
     p.add_argument('--no-cutscene-head-tracking', action='store_true',
-                   help="With --first-person-cutscenes: the scene's own camera aims the view instead of the "
-                        "player's head (the position still follows the headset)")
+                   help="With first-person cutscenes (--first-person-cutscenes, or CUTSCENES: FIRST PERSON in the "
+                        "game's Settings): the scene's own camera aims the view instead of the player's head (the "
+                        'position still follows the headset)')
     p.add_argument('--disable-theater-screen', action='store_true',
                    help='No theatre screen for scenes the game plays: every one is rendered around the player in 3D, '
                         "from inside the character's head with --first-person-cutscenes, else from the scene's own "
@@ -2535,6 +2591,10 @@ def main():
     p.add_argument('--no-calibration-prompt', action='store_true',
                    help='Without a calibration, do not ask for the T-pose at the first gameplay (the SPIDY VR tab '
                         'in the game\'s Settings still offers it)')
+    p.add_argument('--no-first-setup', action='store_true',
+                   help="No first-time setup: without it, a session pauses at its first moments of play on the "
+                        "game's Settings, SET UP SPIDY VR alone (the player's first session; Settings > VR SETUP "
+                        'holds the same choices)')
     p.add_argument('--snap-turn', type=int, default=30,
                    help='Degrees a flick of the right stick turns you (0: no snap turning; default 30)')
     p.add_argument('--smooth-turn', type=int, default=0,
@@ -2786,8 +2846,9 @@ def session(a, startup):
                              (0x100000 if a.no_prompt_help else 0) | (0x80000 if a.eye_lens_distances else 0) |
                              (0x200000 if a.arcade_webs else 0) |
                              (0x400000 if a.first_person_cutscenes else 0) |
-                             (0x800000 if a.first_person_cutscenes and a.no_cutscene_head_tracking else 0) |
-                             (0x1000000 if a.disable_theater_screen else 0)) + \
+                             (0x800000 if a.no_cutscene_head_tracking else 0) |
+                             (0x1000000 if a.disable_theater_screen else 0) |
+                             (0x4000000 if a.no_first_setup else 0)) + \
             runtime_path(manifest) + struct.pack('<14I', a.snap_turn, a.haptics, a.screen_size, a.smooth_turn,
                                                  a.render_scale, a.weight, a.eye_height, a.arm_length, a.hud,
                                                  a.flip_speed, a.upscale, a.monitor_rate, a.screen_depth,
@@ -3422,6 +3483,8 @@ def session(a, startup):
                   f"{memory['ring_mb']:.0f} MB; {memory['overflow_frames']} of {memory['frames']} frames "
                   'did not fit.', flush=True)
         tell_device_lost()
+        if advice := gpu_mismatch_advice((final or {}).get('message')):
+            print(advice, flush=True)
         print(f"Test {'passed' if result['passed'] else 'failed'}; report: {a.output.resolve()}", flush=True)
         return 0 if result['passed'] else 1
     finally:

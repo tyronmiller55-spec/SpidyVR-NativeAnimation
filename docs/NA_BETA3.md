@@ -42,8 +42,8 @@
 > two log wording fixes from the polish pass are in. Settings revision 24.
 
 A **test build** (branch `feat/087-polish`, from Crime Run on `feat/087-crime-run`, itself from `feat/087-beta3` on
-`feat/087-beta2` 1418992). The testers' **CURRENT** build stays
-[0.8.7-na-beta2](NA_BETA2.md) until this one is played. What changed: [CHANGELOG.md](CHANGELOG.md).
+`feat/087-beta2` 1418992). The testers' **CURRENT** build was
+[0.8.7-na-beta2](NA_BETA2.md) until **beta3p** (`b426479`) became CURRENT on Nov 26. What changed: [CHANGELOG.md](CHANGELOG.md).
 
 Every feature stays on. Settings files from before take migration revision 17: HANDOFF HEAD FIRST, LANDING VIEW
 SNAP, HEAD SEAT PULL and SHOWTIME AUTO: FINISHERS AND STRIKES come on once (a 0 chosen after it stays), and a saved
@@ -859,6 +859,386 @@ How the game plays is unchanged. No new settings, no new migration revision.
    gameplay. Then do one **SteamVR** run.
 4. **If it crashes**, upload the usual logs, `spidy-vr-start.log` and the new
    `.mdmp`.
+
+## beta3x: mid-air view fights, a hold that never ended, and early predicted landings
+
+The owner, Nov 29 (t75u), after beta3w: "Logs are in. Lot's of jitter, head drift, and delayed
+landings but, the general motion is smoother than ever."
+
+The new Drive sessions are **0.8.7-na-beta3w** (`901b039`). The main playtest is
+`game-vr-20261129-103446` (~13 min, last diag 792 s, FOCUSED at 1.62 s, GPU bridge before begin
+session, ASW advice printed, Oculus 1.210.0). A short start at `103352` is the same build. Settings
+match the earlier jitter study: `swing_rope_physics=1` at 50%, weight 100%, drag 50%, stable and taut
+under load on, `swing_line_full_length=1`, `elastic_web=3`, `unified_handoff=1`, revision 29.
+
+The hanging-line snap from t74u is gone (1081 `rope residual:` lines, 427 slack 5 cm crossings, pull
+at a crossing median 0.00 m/s², max 0.47). The jitter that was left is mid-air: 194 swings, 1145
+anchor jumps during a swing (6.2/s, median 0.567 m — the same as beta3v2). A one-frame 0.4 m cut froze
+the travel reference, and a continuity hold on every later cut fought the swing path. 17 of 37
+predicted-landing T→G swaps bounced back to VR within 400 ms (median 16 ms), 7 of those mid-web.
+
+Head drift is the T→G tracked-eye hold never ending. Land +0 was already a pass (pos median 3.4 cm,
+heading 2.1°); by +5 the animation had run (pos 0.42 m, heading 6.7°). Settled vr→anim head gap median
+1.26–1.46 m, because the hold waited on `passPose` (pos ≤ 5 cm). Shown stayed 0.000 during the
+six-frame window (the view lock itself worked).
+
+Delayed landings are the same hold, plus predicted landing 188 ms *before* touchdown (23 of 37
+predicted T→G; 13 with no touch within 2 s). Example: G→T 28.000, predicted T→G 28.391 at 5.56 m/s
+still rising, touchdown 28.563.
+
+This build, no new setting, revision still **29**. After a one-frame cut the travel reference adopts
+the travel that actually happened. Mid-air cuts are logged; the view follows the swing, not a stale
+path. With UNIFIED HANDOFF on, a landing waits for touchdown. A web already out never predicts, even
+with the toggle off. The T→G hold ends on a heading match or at 200 ms, not on a growing body residual.
+G→T is unchanged. Off of UNIFIED HANDOFF still equals beta3r (except the mid-web predicted bounce,
+which is a bug either way). Off of ROPE PHYSICS ON THE SWING still applies no pull. The heading is
+never written. Test zips come from `/workspace/spidy-local-build.sh beta3x` (no GitHub Actions).
+
+### beta3x checklist
+
+1. **Use this zip, not official 0.8.8.** Leave the launcher's Update button alone. The console
+   should read `0.8.7-na-beta3x`. Keep ASW Disabled on Quest Link. Unzip into a new folder.
+2. **Swings.** Long swings (catch, hang some slack, reel, let go) with rope physics on. The mid-swing
+   flicker between "where I am" and "where I would be without the web" should be gone or much softer,
+   and the drag and fling should still be there. Mid-air view pops of about half a metre should be
+   rare, not several per second.
+3. **Landings and jumps.** A jump from the ground, a landing from a swing or a fall. The view should
+   stay 1:1 with your head, the body should stay with you, and the landing should happen as you
+   touch down — no long wait, no body left a metre away, no heading pop a frame later.
+4. **Off check.** `unified_handoff=0` still plays as beta3r, except a web already out no longer
+   predicts a landing mid-swing. `swing_rope_physics=0` still applies no hanging-line pull.
+5. **Logs to send.** The session console / diag and `spidy-vr-start.log`. Look for `handoff residual`,
+   `rope residual:`, and whether mid-swing `anchor jump` lines drop far below the beta3w 6/s rate.
+
+## beta3w: hanging-line pull eases off when the web goes taut
+
+The owner, Nov 29 (t74u), after beta3v2: "Ok, ran some tests. Feels better, but the jitter is still
+there. Logs in drive."
+
+The new Drive sessions are **0.8.7-na-beta3v2** (`f5604e8`). The main playtest is
+`game-vr-20261129-082236` (~11 min, FOCUSED at 1.59 s, GPU bridge before begin session, ASW advice
+printed, submitted ~71.6 fps, Oculus 1.210.0). Settings match the beta3t jitter study:
+`swing_rope_physics=1` at 50%, weight 100%, drag 50%, stable and taut under load on,
+`swing_line_full_length=1`, `elastic_web=3`, `unified_handoff=1`. 202 completed swings, 100 with a
+hanging pull (median most-pull 0.30 m/s², max 2.96, 63.4 s of pulling, most slack median 3.2 m). Those
+let-go peaks are the raw hanging pull, so they do not shrink from beta3v's tangential filter. 80
+crossings of the 5 cm slack edge showed up even in the sparse reel/caught log (55 swings had both a
+taut and a slack sample; one 6.5 s swing went 0, 0, 15.8, 20.0, 0 m of slack). When taut-under-load
+took slack under 5 cm, `Line::update` zeroed the pull in one frame instead of easing it out over the
+same 80 ms as the ease in. A game web hovering around the 5 mm `nearlyTaut` test also flipped the
+radial filter each frame. Mid-air view-anchor leftovers were still about 6.3/s in pulled swings and
+4.0/s in no-pull swings (median ~0.58 m both); they remain a separate polish item and are not this
+fix. Elastic stiffness 24 is critically damped and was not self-oscillating. Frame time was a solid
+72 fps (one short hitch).
+
+This build, no new setting, revision still **29**. The hanging pull eases down when the line goes
+taut, and a taut game web stays taut for the radial filter until it is 5 cm slack. Off of ROPE
+PHYSICS ON THE SWING still applies no pull. Off of UNIFIED HANDOFF still equals beta3r. The heading
+is never written. The console adds throttled `rope residual:` lines. Test zips come from
+`/workspace/spidy-local-build.sh beta3w` (no GitHub Actions).
+
+### beta3w checklist
+
+1. **Use this zip, not official 0.8.8.** Leave the launcher's Update button alone. The console
+   should read `0.8.7-na-beta3w`. Keep ASW Disabled on Quest Link. Unzip into a new folder (the
+   local launcher no longer has the beta3v side-by-side error).
+2. **Swings with rope physics on** (the same sliders as before are fine). The view should stay as
+   smooth as beta3v2. The remaining tug-and-release when a taut web takes its slack in, or when slack
+   comes back at the top of an arc, should be gone or much softer. You should still feel trailing
+   drag and a coil's fling along the arc, and a slack web's hanging weight.
+3. **Off check.** `swing_rope_physics=0` should swing as if the hanging line does not pull.
+   `unified_handoff=0` still plays as beta3r.
+4. **Logs to send.** A few long swings (catch, hang some slack, reel, let go) with rope physics on,
+   plus `spidy-vr-start.log` and the session console / diag. Look for `rope residual:` lines and
+   whether `(slack crossed 5 cm)` still clusters mid-swing.
+
+## beta3v2: the local launcher loads on Windows
+
+The owner, Nov 28 (t73u), after the beta3v zip: "App didn't load. Says the side-by-side
+configuration is incorrect."
+
+That is Windows SxS error 14001. The beta3v and beta3u zips were local clang-cl / lld-link
+builds. CMake's `vs_link_exe` asked lld-link to embed `apps/launcher/launcher.manifest`
+(`/MANIFEST:EMBED` + `/MANIFESTINPUT`) without `/MANIFESTUAC:NO`. lld-link merged its own
+default UAC fragment into that file and wrote
+`<requestedExecutionLevel ms_asmv1:level="asInvoker" ms_asmv1:uiAccess="false"/>`. Windows
+does not accept those prefixed attributes. The CI beta3t launcher (MSVC `mt.exe`) was fine:
+one valid manifest, `level="asInvoker"`. Imports were not the cause (both launchers are `/MT`,
+no VCRUNTIME).
+
+This build is the same game code as beta3v (`55c2618`), rebuilt with `/MANIFESTUAC:NO` on
+local links that already have a user manifest, and a pack-time check
+(`tools/check_pe_manifests.py`) that fails the zip if a shipped PE has a broken manifest or
+a CRT import the last CI zip does not. No new setting; revision still **29**. The console
+should read `0.8.7-na-beta3v2`. Leave the launcher's Update button alone. Keep ASW Disabled.
+Test as for beta3v (long swings with rope physics on; the hanging-line pull fix is in this
+zip too).
+
+## beta3v: hanging-line pull does not fight the taut web
+
+
+The owner, Nov 28 (t71u), after beta3u: "One more thing: I added physics based webs. When I swing,
+there's a jitter between my location, and where I would be without the web physics. Or, at least
+that's what it seems. Take a look at swinging from my last session."
+
+The last session in Drive was still **beta3t** (`abbe2e2`; no newer logs than
+`game-vr-20261128-151604`). Rope physics was on: `swing_rope_physics=1` at 50%, weight 100%,
+drag 50%, `swing_rope_stable=1`, `swing_rope_load_taut=1`, `swing_line_full_length=1`,
+`elastic_web=3`. 203 swings, 100 with a hanging-line pull (median most-pull 0.27 m/s², max 2.89,
+61.2 s of pulling, most slack median 3.1 m). The hanging slack's pull (up to 6 m/s² a hand) was
+added as a world-space acceleration and the body was moved, then the taut / elastic constraint
+took the radial part back. That is two authorities on the same axis. View-jump rates during
+pulled vs no-pull swings were similar (5.6 vs 6.6 per second, mostly mid-air anchor leftovers of
+median ~0.5 m, already known, cap off in the air); the location jitter the owner felt is the
+hanging pull fighting the swing path, on the order of a decimetre of sag that could flicker
+(2.89 m/s² against elastic stiffness 24 is about 12 cm).
+
+This build, no new setting, revision still **29**. The hanging line still pulls along the arc
+(trailing drag and the coil's fling). While a game web is taut it keeps the radial; a slack web
+still gets the full pull. Off of ROPE PHYSICS ON THE SWING still applies no pull. Off of UNIFIED
+HANDOFF still equals beta3r. The heading is never written. Test zips come from
+`/workspace/spidy-local-build.sh beta3v` (no GitHub Actions).
+
+### beta3v checklist
+
+1. **Use this zip, not official 0.8.8.** Leave the launcher's Update button alone. The console
+   should read `0.8.7-na-beta3v`. Keep ASW Disabled on Quest Link.
+2. **Swings with rope physics on** (the same sliders as before are fine). The view should stay as
+   smooth as beta3u. The body should not jitter between the path with the hanging-line pull and
+   the path without. You should still feel trailing drag and a coil's fling along the arc.
+3. **Off check.** `swing_rope_physics=0` should swing as if the hanging line does not pull.
+   `unified_handoff=0` still plays as beta3r.
+4. **Logs to send.** A few long swings (catch, hang slack, reel, let go) with rope physics on,
+   plus `spidy-vr-start.log` and the session console / diag. Let-go lines still report most pull
+   and pulling time.
+
+## beta3u: handoff polish after beta3t
+
+
+The owner, Nov 28 (t70u), after beta3t: "AMAZING. There's still a ton of polish but, this feels
+fantastic. We need to do some polish passes on that handoff but, let's not use up our minutes on
+Git, find a way for us to test without using our time up, and let's only test when we push to
+CURRENT."
+
+The ~16 minute beta3t session (`abbe2e2`, Quest Link 1.210, UNIFIED HANDOFF on, ASW off) closed
+normally (force-close 0xC0000409 after a clean run) at about 72 fps. 1,859 residual lines, **0
+delayed prepares** (the beta3t attach fix held). 333 swaps. All 186 "teleport" lines had a body
+gap of 3 m or less (161 of them under 20 cm): they were heading flips, median 125 deg, wrongly
+passed. On a land, the swap frame often already had a 21 cm shown step (median; max 7.6 m), and
+the next frame a 18 deg shown yaw pop (median; p90 51 deg). 167 landings logged a game-facing gap
+from the view of median 64 deg (62 over 90 deg). Headbone at the edge was already close (dPos
+median 1 cm, dAng median 1 deg).
+
+This build, no new setting, revision still **29**. Off still equals beta3r. The heading is never
+written. Test zips come from `/workspace/spidy-local-build.sh beta3u` (no GitHub Actions).
+
+1. A heading-only flip is a miss, not a teleport. A teleport is a 3 m position or shown jump.
+2. The tracked-eye hold stays on through frames N..N+5, then clears only if the animation head is
+   already under the headset with a real heading match.
+3. Residual is the animation headbone vs the headset (actorLookYaw on row-2 forward).
+4. While the hold is on, leftover position steps are held to the eyes' path (same continuity as
+   mid-air, also on a land or jump switch).
+
+### beta3u checklist
+
+1. **Use this zip, not official 0.8.8.** Leave the launcher's Update button alone. The console
+   should read `0.8.7-na-beta3u`. Keep ASW Disabled on Quest Link.
+2. **View.** Jumps, landings, swings and zips should stay as smooth as beta3t, without the leftover
+   pop a frame after a land or a jump.
+3. **Body.** He should stay under your head after a jump and after a land. If a landing clip faces
+   away from you, the SpidyVR body may stay drawn on you until the game turns him; that is the
+   attach tradeoff, not a metre of empty air.
+4. **Residual.** `handoff residual:` should still swap at +0 and release by +5, with **no** delayed
+   prepares. A 178 deg heading with a 3 cm body should say miss, not "teleport, pass". Shown yaw
+   on momentum +1 should not sit at 18–50 deg on ordinary lands.
+5. **Off check.** `unified_handoff=0` plays as beta3r.
+6. **Logs to send.** A short session with a ground jump, a swing, a landing and one mid-air move,
+   plus `spidy-vr-start.log` and the session console / diag.
+
+## beta3t: the body stays with the headset
+
+The owner, Nov 28 (t69u), after beta3s: "Wow, that really feels like the fix we need. The body is
+severely disconnected at the moment, but everything feels infinitely smoother. Beautiful, see what
+you can do."
+
+The ~5 minute beta3s session (`81895d5`, Quest Link 1.210, UNIFIED HANDOFF on) closed normally at
+about 72 fps. The view stayed 1:1: 8,425 residual lines, but 8,341 were delayed prepares that never
+swapped (only 12 real swap frames, 47 passes). After a landing the machine stayed in prepare for as
+long as 42 s; a 1.1 m to 4.5 m head gap was logged while the residual said ~3 cm (level feet, Y
+wiped). The delay was the unmeasured headset speed (0) against a 15 m/s swing, and a hold that never
+released, so the animation body sat at the actor while the view stayed on the headset.
+
+This build, no new setting, revision still **29**. Off still equals beta3r. The heading is never
+written. Package: `Spidy-0.8.7-na-beta3t-win64-abbe2e2.zip` (CI [46199177979](https://github.com/tyronmiller55-spec/SpidyVR/actions/runs/46199177979), SHA-256 `54cba1c59f20c9ec30c866b634a3125fc3d7b3008531aefbdd422724146d6c4b`).
+
+1. The switch runs at once (the owner already flipped). Residual lines still say pass or miss.
+2. Speed is not a swap gate unless both velocities were measured.
+3. The residual is the 3D head versus the shown eyes, not level feet.
+4. Until that head is under the headset, the SpidyVR body stays drawn on it (bodyOn). The animation
+   body takes over only once the gap is small, so the view does not jump and he does not stay a
+   metre off.
+
+### beta3t checklist
+
+1. **Use this zip, not official 0.8.8.** Leave the launcher's Update button alone. The console should
+   read `0.8.7-na-beta3t`. Keep ASW Disabled on Quest Link.
+2. **View.** Jumps, landings, swings and zips should stay as smooth as beta3s (1:1 with the headset,
+   no snap or long glide).
+3. **Body.** After a jump and after a land, Spider-Man should stay under your head, not a metre away.
+   A `unified handoff: the drawn body stays with the headset` line means the SpidyVR body is being
+   kept on you until the gap is small.
+4. **Residual.** `handoff residual:` should show a swap at frame +0 and release by +5, not thousands
+   of delayed prepares. A miss on the first frame is honest if the head was still off; it should
+   close, not grow for tens of seconds.
+5. **Off check.** `unified_handoff=0` plays as beta3r.
+6. **Logs to send.** A short session with a ground jump, a swing, a landing and one mid-air move,
+   plus `spidy-vr-start.log` and the session console / diag.
+
+## beta3s: Unified handoff, and ASW advice on Quest Link
+
+The owner, Nov 28 (t67u): "my main issue is the jarring switch between Native Animation and SpidyVR. Absolutely
+none of the tons of settings are working, things are still jumping." He asked for one rebuilt handoff: the
+incoming body already at the headset's position, direction and velocity, a one-frame authority swap, momentum
+on the next frame, and release within a few frames. He also approved (t67u, after t66u) an advice line for
+turning Asynchronous Spacewarp off on Meta Quest Link.
+
+Settings revision **29** turns UNIFIED HANDOFF on once; a 0 chosen after it stays. Off equals beta3r (landing
+snap, place, glides, blends and the Smooth view comfort cap still run). The headset heading is never written.
+CURRENT is unchanged (beta3p). Package: `Spidy-0.8.7-na-beta3s-win64-<commit>.zip`.
+
+1. **UNIFIED HANDOFF** (`unified_handoff=1`, on). On a switch to SpidyVR, the tracking rig is pre-posed with
+   `adoptEyes` so the shown eyes already sit on the headset (not `lockToFeet`, which left a median 1.18 m gap
+   the old blend hid). On a switch back to Native Animation, the view stays with the headset (tracked) until
+   the animation body is under it, instead of a landing snap or a glide onto a head that is still off. Mid-air
+   anchor jumps are held to the eyes' existing path for that one frame, with no leftover offset (the beta3q cap
+   is not reopened). Momentum is not reset on the swap; control is released within a few frames. Classic
+   handoff rows that hid the gap (LANDING VIEW SNAP, HANDOFF PLACE, HANDOFF GLIDE, LANDING BLEND, AIR VIEW EASE,
+   HANDOFF ANGLE, TAKEOVER VIEW EASE / ONE HANDOFF BLEND, Smooth view handoff and its cap) are idle while this
+   is on; turn Unified off to use them.
+2. **Residual log.** Each switch writes `handoff residual:` lines to the session log (and the diag file):
+   direction, kind, phase, frame (0 is the swap, +1 is momentum, through +5), position metres, heading degrees,
+   speed m/s, the shown step the head did not make, and pass or miss. A load or cutscene farther than 3 m or
+   90 degrees is logged as a teleport and excluded from the pass bar (5 cm / 5° / 0.5 m/s at the swap; 2 cm /
+   1° on the shown step).
+3. **ASW advice (advice only).** When the OpenXR runtime is Meta's (Quest Link), the launcher Troubleshooting
+   group, `spidy-vr-start.log` and the start console say to set Oculus Debug Tool > (PC) Asynchronous Spacewarp
+   to Disabled. The game never writes that setting. The same advice is on the NA HELP troubleshooting pages.
+
+### beta3s checklist
+
+1. **Use this zip, not official 0.8.8.** Leave the launcher's Update button alone. The console's version label
+   should read `0.8.7-na-beta3s`.
+2. **Quest Link.** Keep ASW Disabled in Oculus Debug Tool (Service > (PC) Asynchronous Spacewarp). The start log
+   should include `vr start: advice: on Meta Quest Link, set Oculus Debug Tool > (PC) Asynchronous Spacewarp =
+   Disabled`. Virtual Desktop and SteamVR sessions should not print that line.
+3. **Jump to SpidyVR.** From the ground, jump or web into the air. The view should stay 1:1 with the headset
+   (no hop, no 0.3 s glide). The log should show `unified handoff: G->T pre-pose` and `handoff residual: anim->vr`
+   lines at frame +0 through +5, preferably `pass`.
+4. **Land from a swing or a fall.** The view should not snap or slide onto a head a metre away. It should stay
+   with the headset and settle within a few frames. Look for `unified handoff: T->G swap` and
+   `handoff residual: vr->anim` (kind often `land`).
+5. **Mid-air.** A swing, a zip and SpidyVR's air should not jump the view. Mid-air `view jump:` lines should not
+   come from a comfort cap or a leftover offset.
+6. **Off check.** Set `unified_handoff=0` (or the launcher row Unified handoff). Play should feel like beta3r:
+   landing snap, glides and the Smooth view cap on a real landing switch all return. The classic sliders work
+   again. A 0 chosen after revision 29 stays off.
+7. **Logs to send.** A short session with a ground jump, a swing, a zip, a landing and one mid-air move, plus
+   `spidy-vr-start.log` and the session diag / console so the residual lines can be read.
+
+## beta3r: Smooth view handoff, the cap only on a real landing switch
+
+The owner, Nov 27 (t161u), after beta3q: "my head takes too long to reseat and moves way too slow to even follow
+the body, and nothing I set could fix it. This update completely broke the head and body connection. Half of the
+time my head wasn't even on my body." His answer to the fix options (`plans/beta3q-regression-1127.md` Option A):
+"Fix it: cap only real landing switches."
+
+**What went wrong.** Smooth view handoff's comfort cap (2 cm and 1 degree a frame) was meant to hold only a
+handoff. It also treated a 0.4 m rig/anchor step and a head-seat reseat as a handoff, so swings, zips and SpidyVR's
+air were capped, and reseats (which already have their own glide) were too. What the cap held back piled up as an
+offset (up to 2 m). In the 17:59 session (687 s, build a4bc15c) 986 logged jumps said "the comfort cap held it";
+298 of those were more than 0.6 s after the last switch, almost all "anchor jump", 259 in SpidyVR's air. Head-seat
+pull reports averaged 0.49 m off the neck over 10 s, worst 1.51 m. The sliders he changed (handoff, camera,
+head-seat) could not turn this cap off; he never changed `smooth_view_handoff` or its ini-only numbers.
+
+This build, no new setting, revision still **28**:
+
+1. The cap's window is a real handoff only (`view_step::capWindowBits`): an owner switch, a view-source change, a
+   landing snap or place, a blend or its end, a latch, a guard, or the first 0.6 s after a switch. An anchor jump
+   and a head-seat reseat are not in it.
+2. Outside that window the view is left as it is (the air stays SpidyVR's), and any leftover offset is dropped so
+   the head cannot sit off the body. The spring is unchanged.
+3. Off still plays as beta3p. The three beta3q switches are not turned back on; if the restore ini is in place,
+   `smooth_view_handoff` is 0 until he turns it on.
+
+### beta3r checklist
+
+1. **With the cap on.** In `spidy_vr.ini` set `smooth_view_handoff=1` (or the launcher row Smooth view handoff). Keep
+   `movement_defaults=28`. A swing, a zip and a wall run should follow the body as in beta3p, with no lagging head.
+2. **Reseat.** After a move that reseats the head, it should sit back on the neck in its usual 165 ms glide, not a
+   crawl.
+3. **Landings and jumps.** Land from swings and jump off the ground: the view should still glide, with no one-frame
+   hop. During those handoffs `view jump:` may still say "the comfort cap held it", with shown values at or under
+   0.020 m / 1.0 deg.
+4. **Air.** Mid-swing and mid-zip `view jump:` lines, if any, should not say "the comfort cap held it" unless a
+   real handoff is under way.
+5. **Off check.** `smooth_view_handoff=0` plays as beta3p.
+6. **Logs to send.** A short session with swings, zips, landings and a reseat.
+
+## beta3q: body follows view, smooth view handoff, the view jump log
+
+The owner, Nov 27: the handoffs are "jerky, jumpy" - find a way to blend the camera and hunt down the view jumps
+(t157u) - and find a way the player NEVER looks behind the body (t158u). His answer to the two plans
+(`plans/never-behind-body-1127.md` Option B, `plans/handoff-blend-1127.md` O1 + O4): "Build body follows view,
+Build smooth view handoff with comfort cap, Add the view jump log". Each is its own switch, on by default (settings
+revision **28** turns each on once); with all three off it plays as beta3p. No view yaw is written: the headset
+heading stays the only direction authority, and the air stays SpidyVR's.
+
+1. **BODY FOLLOWS VIEW** (`body_follows_view=1`; `body_follow.hpp`). With HYBRID and HEADSET FIRST, on the ground
+   (not a wall, Showtime or SpidyVR's air), when your view is past 60 degrees from his facing for 0.4 s, or past
+   100 degrees at once, the game's own turn-in-place (the forced walk-stick turn) turns him to face where you look,
+   until he is within 12 degrees. It re-arms once under 80 degrees, never gives up (a blocker - a locked move, a
+   dodge, a zip, the legs, a wall, a midair animation - makes it wait, and the log says why), is the lowest
+   priority (the landing turn and other turns go first) and the left stick always wins. Where the game can't turn
+   him yet, his DRAWN body is turned (pose only, eased in 0.25 s, merged with the landing ease) so it is never more
+   than 90 degrees off your view. A fight's 3 s tail waits unless `body_follow_fights=1` (off). Tunable:
+   `body_follow_soft_deg` (60; 20 to the hard line), `body_follow_soft_ms` (400; 0-3000), `body_follow_hard_deg`
+   (100; 60-170). Launcher: Native Animation, **Body follows view** and **Body follows in fights**.
+2. **SMOOTH VIEW HANDOFF** (`smooth_view_handoff=1`; `view_step.hpp`). The view's change that your head didn't make
+   during a handoff (a landing's snap or place, the blend, its end, a fresh latch, a reseat, the guard, an owner or
+   eye-mode switch) goes into one offset on the eyes that always decays: a critically damped spring that settles
+   in `smooth_view_handoff_ms` (300; 100-1000), never faster than `smooth_view_handoff_speed_cm_s` (150; 20-1000),
+   seeded on a switch with the old view's velocity so the motion carries through. The comfort cap: while a
+   handoff is under way (those frames, and 0.6 s after a switch) at most `smooth_view_cap_mm` (20; 5-200) and
+   `smooth_view_cap_cdeg` (100 = 1 degree; 25-1000) of that motion reaches the eyes in a frame. Outside a handoff
+   nothing is capped (SpidyVR's flips, tumbles and zips are as they were); a real teleport (over 3 m or 90 degrees)
+   goes through at once. A recenter, snap turn or realign drops the offset. Not in the flat screen or Showtime.
+   Launcher: Native Animation, **Smooth view handoff**.
+3. **VIEW JUMP LOG** (`view_jump_log=1`; `view_step.hpp`). Logging only. Each frame, the shown eye's change minus
+   what the headset did and what the view sits on did (the rig, or the animated head with its lock turn). Over
+   2 cm or 1 degree: `view jump: <m> m <deg> deg not from your head (<cause>; <all causes>), owner ..., eyes ...,
+   <ms> ms after the last switch (<why>), last action ...; shown <m> m <deg> deg (smoothed / the comfort cap held
+   it)`, at most 8 a second, and a once-a-second count with the worst and how many the cap held. spidy_vr.ini only.
+
+Offsets: none new. The thresholds are the owner's (60/100/90 degrees from t158u's plan, 2 cm / 1 degree and
+250-350 ms from the handoff plan); `REFERENCE.md` and `VALIDATION.md` hold no number these replace. Not verified in
+a headset yet.
+
+### beta3q checklist
+
+1. **Never behind him.** HEAD LEVEL, on the ground: look 70 degrees to one side and hold - within about half a
+   second he turns to face you (`body follow:` lines: the start, then "he faces your view after ... ms"). Turn
+   your head 120 degrees fast: he turns at once. You should never see his back.
+2. **The stick wins.** Push the left stick while he is turning: your direction wins at once.
+3. **Where he can't turn.** During a locked move, dodge or zip, look behind: his drawn torso turns with you
+   (`body follow: the drawn body turns with you` lines), and once the move ends he turns to face you. The 10 s `body follow:` summary should show
+   near 0% of frames past 90 degrees off his drawn body.
+4. **Not where it shouldn't.** On a wall, in Showtime and in the air: nothing turns him.
+5. **Landings and jumps.** Land from swings and jump off the ground in LEVEL and FULL: the view should glide, with no
+   one-frame hop. `view jump:` lines during handoffs should read "the comfort cap held it" with shown values at or
+   under 0.020 m / 1.0 deg.
+6. **Air untouched.** Flips, tumbles, zips and wall runs feel as in beta3p.
+7. **Off checks.** Each switch off on its own (launcher, Native Animation; the log in spidy_vr.ini) plays as beta3p.
+8. **Logs to send.** A session with landings, jumps and a fight: the `view jump:` lines name what still jumps.
 
 ## beta3p: Level keeps him with you, HEAD LEVEL by default, the smoothing clock fix
 

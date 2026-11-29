@@ -45,6 +45,8 @@
 #include "spidy/monitor_rate.hpp"
 #include "spidy/eye_snapshot.hpp"
 #include "spidy/vr_settings.hpp"
+#include "spidy/comfort_vignette.hpp"
+#include "spidy/menu_presses.hpp"
 #include "spidy/recording_fov.hpp"
 #include "spidy/native_stream.hpp"
 #include "spidy/native_pace.hpp"
@@ -77,6 +79,7 @@
 #include "spidy/spider_sense.hpp"
 #include "spidy/game_sound.hpp"
 #include "spidy/prompt_buttons.hpp"
+#include "spidy/vr_texts.hpp"
 #include "spidy/xr_layers.hpp"
 #include "spidy/offer_pointing.hpp"
 #include "spidy/tech_marks.hpp"
@@ -11695,9 +11698,9 @@ int main() {
                            "the row is not the launcher's switch");
                  }
              check(found == 1, "the row is not there once");
-             check(static_cast<unsigned>(Item::enemyTypes) + 11 == static_cast<unsigned>(Item::helpPage) &&
+             check(static_cast<unsigned>(Item::enemyTypes) + 14 == static_cast<unsigned>(Item::helpPage) &&
                        vr_settings::lastItem == Item::helpPage,
-                   "enemy types is not the last setting (NA HELP's pages follow it)");
+                   "enemy types is not the last setting (0.8.8 PLAY STYLE, CUTSCENES, COMFORT VIGNETTE, then NA HELP)");
              vr_settings::Values on;
              on.enemyTypes = true;
              for (size_t i = 0; i < vr_settings::categoryCount; ++i)
@@ -25332,10 +25335,22 @@ int main() {
         // SHOOTERS, LOCK STRENGTH, CAMERA MOTION, PITCH, ROLL, BOB UP/DOWN, BOB SIDE and HEAD ANGLE.
         // November 11 (POINT JUMP): its six rows after HEAD ANGLE, before them too.
         // November 12: PUNCH VIEW EASE after POINT JUMP's.
-        // 0.8.7 (Ilya): the launcher's ENEMY TYPES, the row before the realistic flips' (as in 0.8.7).
+        // 0.8.7 (Ilya): the launcher's ENEMY TYPES, then official 0.8.8's PLAY STYLE, CUTSCENES and
+        // COMFORT VIGNETTE, then the realistic flips'.
         check(all[144].item == Item::enemyTypes && all[144].place == Place::launcher,
-              "ENEMY TYPES is not the row before the realistic flips'");
-        constexpr size_t firstRealistic = 145;
+              "ENEMY TYPES is not the row before official 0.8.8's first-time setup rows");
+        check(all[145].item == Item::playStyle && std::strcmp(all[145].title, "PLAY STYLE") == 0 &&
+                  all[145].choices.size() == presetCount + 1 && std::strcmp(all[145].choices[3], "CUSTOM") == 0 &&
+                  all[145].place == Place::tab,
+              "PLAY STYLE: ARCADE, BALANCED, PRO and CUSTOM, after ENEMY TYPES");
+        check(all[146].item == Item::cutscenes && std::strcmp(all[146].title, "CUTSCENES") == 0 &&
+                  all[146].choices.size() == 2 && std::strcmp(all[146].choices[1], "FIRST PERSON") == 0 &&
+                  all[146].place == Place::tab,
+              "CUTSCENES: GAME SCREEN or FIRST PERSON, after PLAY STYLE");
+        check(all[147].item == Item::comfortVignette && std::strcmp(all[147].title, "COMFORT VIGNETTE") == 0 &&
+                  all[147].choices.size() == 4 && all[147].place == Place::tab,
+              "COMFORT VIGNETTE: OFF to HIGH, after CUTSCENES");
+        constexpr size_t firstRealistic = 148;
         // November 13: TORSO TWIST and ARM AIM FALLBACK (launcher rows), appended after them.
         // November 14: STEADY's three rows, HORIZON LEVEL and VR STABILIZATION after them.
         // November 14: the swing kick's two switches after those.
@@ -25520,7 +25535,7 @@ int main() {
                   "the movement defaults overrode a choice made after them");
             check(withMovementDefaults(withTabOnly({}, ""), "").runCurve,
                   "no file: not the movement defaults");
-            check(tabOnlyText(migrated).find("movement_defaults=27\n") != std::string::npos,
+            check(tabOnlyText(migrated).find("movement_defaults=29\n") != std::string::npos,
                   "the migration is not remembered");
         }
         {
@@ -25621,7 +25636,10 @@ int main() {
                  row.item != Item::showtimeRayFan &&
                  row.item != Item::handstandSticky && row.item != Item::swingLineFullLength &&
                  row.item != Item::animatedWebGrip && row.item != Item::animatedPunchFists &&
-                 row.item != Item::webHoldInHand);
+                 row.item != Item::webHoldInHand &&
+                 // Official 0.8.8: PLAY STYLE, CUTSCENES, COMFORT VIGNETTE sit in the tab (and VR SETUP).
+                 row.item != Item::playStyle && row.item != Item::cutscenes &&
+                 row.item != Item::comfortVignette);
             check(row.place == (row.item == Item::view ? Place::page
                                 : row.item == Item::helpPage ? Place::tab
                                 : naRetired(row.item)    ? Place::launcher
@@ -25631,7 +25649,7 @@ int main() {
                   "a row in the wrong place");
         }
         check(std::count_if(all.begin(), all.end(), [](const Row& r) { return r.place == Place::tab; }) ==
-                  181 + na_help::pageCount, // (beta3n: -1 THICK SWING LINE) (beta 3i: +4 WEB GRIP, PUNCH FISTS, WEB IN HAND, THICK SWING LINE) (beta 2: +4 AIR DODGE, SHOWTIME RAY FAN, STICKY HANDSTANDS, FULL-LENGTH SWING LINES) (beta polish A4/A5: +2 JUMP SOUNDS, WALL JUMP SOUND) (beta polish M5: + NA HELP's pages) (beta polish M4: +9 NA rows players tune in the headset, -4 retired legacy rows hidden) (Nov 18 1:09 PM: +2 DIRECTIONAL FLIPS, MIDAIR POSES) (Nov 18: +7 HANDOFF TIMING) (Nov 14: +15 SHOWTIME) November 11: +8 (SHOOTERS, LOCK STRENGTH, CAMERA MOTION, PITCH, ROLL, BOB x2, HEAD ANGLE), -5 old wrist rows; +6 POINT JUMP; November 12: +1 PUNCH VIEW EASE, +3 MOVE HAPTICS, VIEW YAW SOURCE, SOUND TRACE, +2 JUMP TO SPIDYVR, AIR VIEW EASE, +2 ANIM YAW SWAY, TURN-IN-PLACE ANGLE, +4 PASSIVE LEGS, PASSIVE COUPLING, AIR CROUCH, REACH SPREAD
+                  184 + na_help::pageCount, // (0.8.8: +3 PLAY STYLE, CUTSCENES, COMFORT VIGNETTE, was 181) (beta3n: -1 THICK SWING LINE) (beta 3i: +4 WEB GRIP, PUNCH FISTS, WEB IN HAND, THICK SWING LINE) (beta 2: +4 AIR DODGE, SHOWTIME RAY FAN, STICKY HANDSTANDS, FULL-LENGTH SWING LINES) (beta polish A4/A5: +2 JUMP SOUNDS, WALL JUMP SOUND) (beta polish M5: + NA HELP's pages) (beta polish M4: +9 NA rows players tune in the headset, -4 retired legacy rows hidden) (Nov 18 1:09 PM: +2 DIRECTIONAL FLIPS, MIDAIR POSES) (Nov 18: +7 HANDOFF TIMING) (Nov 14: +15 SHOWTIME) November 11: +8 (SHOOTERS, LOCK STRENGTH, CAMERA MOTION, PITCH, ROLL, BOB x2, HEAD ANGLE), -5 old wrist rows; +6 POINT JUMP; November 12: +1 PUNCH VIEW EASE, +3 MOVE HAPTICS, VIEW YAW SOURCE, SOUND TRACE, +2 JUMP TO SPIDYVR, AIR VIEW EASE, +2 ANIM YAW SWAY, TURN-IN-PLACE ANGLE, +4 PASSIVE LEGS, PASSIVE COUPLING, AIR CROUCH, REACH SPREAD
               "the tab's own rows");
         check(all[1].item == Item::webStyle && std::strcmp(all[1].title, "WEB STYLE") == 0 &&
                   all[1].choices.size() == 2 && std::strcmp(all[1].choices[0], "REALISTIC") == 0 &&
@@ -25681,6 +25699,154 @@ int main() {
                   choicesOf(Item::airWebs) == 0 && choicesOf(Item::aimMarkers) == 0,
               "lists: one choice per step; switches: the game's own ON and OFF");
         check(choicesOf(Item::calibrate) == 2, "the calibration's switch names its two choices");
+    });
+    test("first-time setup: VR SETUP holds its choices, the body's calibration last", [] {
+        using namespace vr_settings;
+        const auto& setup = screens()[static_cast<size_t>(Category::setup)];
+        const Item wanted[] = {Item::playStyle, Item::webButton, Item::comfortVignette, Item::smoothTurn,
+                               Item::snapTurn,  Item::seated,    Item::height,          Item::cutscenes,
+                               Item::calibrate};
+        check(setup.items.size() == std::size(wanted) &&
+                  std::equal(setup.items.begin(), setup.items.end(), std::begin(wanted)),
+              "VR SETUP is not play style, web button, comfort, turning, body, cutscenes, calibration");
+        for (const auto& screen : screens())
+            if (&screen != &setup)
+                check(std::find(screen.items.begin(), screen.items.end(), Item::webButton) == screen.items.end(),
+                      "WEB BUTTON in a second category");
+        // Its reset leaves the play style (a preset is no default) and puts the rest back.
+        Values v = withPreset({}, 2);
+        v.triggerWebs = v.firstPersonCutscenes = v.seated = true;
+        v.comfortVignette = 3;
+        const Values reset = resetCategory(Category::setup, v);
+        check(presetOf(reset) == 2 && !reset.triggerWebs && !reset.firstPersonCutscenes && !reset.seated &&
+                  reset.comfortVignette == 0,
+              "VR SETUP's RESET ALL");
+    });
+    test("gameplay presets: one table for the launcher and PLAY STYLE, open-air webs but in Pro", [] {
+        using namespace vr_settings;
+        for (const auto& setting : gameplayPresetSettings)
+            check(presetKnows(setting.key), std::string(setting.key).c_str());
+        check(!presetKnows("trigger_webs") && !presetKnows("snap_turn"), "personal setup in the presets");
+        for (size_t p = 0; p < presetCount; ++p) {
+            // From the defaults and from every other preset, the same values; each one is its own.
+            const Values direct = withPreset({}, p);
+            check(presetOf(direct) == static_cast<int>(p) && sanitized(direct) == direct, presetNames[p]);
+            for (size_t q = 0; q < presetCount; ++q)
+                check(withPreset(withPreset({}, q), p) == direct, "a preset leaked another's values");
+            // Personal setup stays.
+            Values mine;
+            mine.triggerWebs = mine.seated = mine.firstPersonCutscenes = true;
+            mine.snapTurn = 45;
+            mine.smoothTurn = 120;
+            mine.comfortVignette = 2;
+            mine.heightCm = 180;
+            const Values after = withPreset(mine, p);
+            check(after.triggerWebs && after.seated && after.firstPersonCutscenes && after.snapTurn == 45 &&
+                      after.smoothTurn == 120 && after.comfortVignette == 2 && after.heightCm == 180,
+                  "a preset changed the personal setup");
+            check(!(after.airWebs && after.smartAnchor), "open-air webs and smart anchor both on");
+        }
+        check(withPreset({}, 0).airWebs && withPreset({}, 1).airWebs && !withPreset({}, 2).airWebs,
+              "open-air webs hold in Arcade and Balanced, not in Pro");
+        check(presetOf({}) == -1 && withPreset({}, presetCount) == Values{}, "the defaults are a preset");
+        // PLAY STYLE shows the preset, or CUSTOM, and choosing CUSTOM changes nothing.
+        Values v;
+        check(choice(Item::playStyle, v) == 3 && !choose(Item::playStyle, 3, v) && v == Values{},
+              "CUSTOM is not the defaults' play style");
+        check(choose(Item::playStyle, 1, v) && choice(Item::playStyle, v) == 1 && presetOf(v) == 1,
+              "BALANCED not chosen");
+        check(!choose(Item::playStyle, 1, v) && !choose(Item::playStyle, 4, v), "the same preset again changed it");
+        v.weight = 150;
+        check(choice(Item::playStyle, v) == 3, "an edited preset is not CUSTOM");
+        check(choose(Item::playStyle, 2, v) && v.weight == 200 && v.realisticFlips, "PRO not chosen");
+        // A swing speed the launcher set between the steps still counts by its whole metres a second.
+        v.swingSpeed = 56.2f;
+        check(presetOf(v) == 2, "a swing speed off by a fraction is no preset");
+    });
+    test("menu presses: a wait, then each button held briefly and let go before the next", [] {
+        MenuPresses presses;
+        check(!presses.active() && presses.update(.01f) == 0, "pressing with nothing to press");
+        presses.start({0x1, 0x1000}, .5f);
+        float t = 0;
+        std::vector<std::pair<float, uint16_t>> downs;
+        uint16_t was = 0;
+        while (presses.active() && t < 5) {
+            const uint16_t now = presses.update(1.f / 90);
+            t += 1.f / 90;
+            if (now && !was)
+                downs.push_back({t, now});
+            was = now;
+        }
+        check(downs.size() == 2 && downs[0].second == 0x1 && downs[1].second == 0x1000,
+              "not one press of each, in order");
+        check(downs[0].first >= .5f && downs[0].first < .55f, "the first press did not wait for the screen");
+        check(downs[1].first - downs[0].first >= MenuPresses::holdSeconds + MenuPresses::gapSeconds - .02f,
+              "the presses run together");
+        check(!presses.active() && presses.update(.01f) == 0, "still pressing after the last");
+        presses.start({0x1}, 0);
+        presses.stop();
+        check(!presses.active() && presses.update(.01f) == 0, "stop did not stop");
+    });
+    test("CUTSCENES: a switch over first-person scenes, the launcher's option", [] {
+        using namespace vr_settings;
+        Values v;
+        check(!v.firstPersonCutscenes && defaultChoice(Item::cutscenes) == 0, "first person on by default");
+        check(choose(Item::cutscenes, 1, v) && v.firstPersonCutscenes && choice(Item::cutscenes, v) == 1,
+              "FIRST PERSON not chosen");
+        check(tabOnlyText(v).find("cutscene") == std::string::npos, "kept in spidy_vr.ini, not launcher.ini");
+    });
+    test("COMFORT VIGNETTE: a level kept as comfort_vignette, closed by the game's motion only", [] {
+        using namespace vr_settings;
+        Values v;
+        check(v.comfortVignette == 0 && defaultChoice(Item::comfortVignette) == 0, "on by default");
+        check(choose(Item::comfortVignette, 2, v) && v.comfortVignette == 2 && !choose(Item::comfortVignette, 4, v),
+              "MEDIUM, and nothing past HIGH");
+        check(tabOnlyText(v).find("comfort_vignette=2\n") != std::string::npos &&
+                  withTabOnly({}, "comfort_vignette=3\n").comfortVignette == 3 &&
+                  withTabOnly({}, "comfort_vignette=9\n").comfortVignette == 3,
+              "spidy_vr.ini keeps COMFORT VIGNETTE within its range");
+        using comfort_vignette::Vignette;
+        const float dt = 1.f / 90;
+        const auto run = [&](Vignette& w, float seconds, float speed, float turnRate, int level, bool playing = true,
+                             Vec3 start = {}) {
+            Vec3 feet = start;
+            float yaw = 0;
+            float closed = 0;
+            for (float t = 0; t < seconds; t += dt) {
+                feet = feet + Vec3{speed * dt, 0, 0};
+                yaw += turnRate * dt * 3.14159265f / 180;
+                closed = w.update(dt, feet, Quat::yaw(yaw), playing, level);
+            }
+            return closed;
+        };
+        {
+            Vignette w;
+            check(run(w, 1, 0, 0, 3) < .001f, "standing still closed the view");
+            check(run(w, 1, 4, 0, 3) < .001f, "walking closed the view");
+            const float fast = run(w, 1, 40, 0, 3);
+            check(std::abs(fast - comfort_vignette::closures[3]) < .02f, "a fast swing did not close it to HIGH's");
+            check(run(w, .5f, 40, 0, 3, false) == 0, "out of play it stayed closed");
+        }
+        {
+            Vignette low, high;
+            check(run(low, 1, 40, 0, 1) < run(high, 1, 40, 0, 3) && run(low, 1, 40, 0, 0) == 0,
+                  "LOW not lighter than HIGH, or OFF closes it");
+        }
+        {
+            Vignette w;
+            check(run(w, 1, 0, 200, 2) > comfort_vignette::closures[2] * .9f, "a fast turn did not close it");
+            Vignette opening;
+            run(opening, 1, 40, 0, 2);
+            const float after = run(opening, .1f, 0, 0, 2);
+            check(after > .3f && after < comfort_vignette::closures[2], "it opened at once instead of easing");
+        }
+        {
+            // A snap turn and a reload are jumps, not motion.
+            Vignette w;
+            run(w, .2f, 0, 0, 3);
+            w.update(dt, {}, Quat::yaw(.52f), true, 3);
+            check(w.update(dt, {300, 0, 0}, Quat::yaw(.52f), true, 3) < .001f, "a snap or a reload closed the view");
+        }
     });
     test("REEL HAPTICS: off by default, a switch kept as reel_haptics", [] {
         using namespace vr_settings;
@@ -25923,7 +26089,7 @@ int main() {
                   "camera_stabilization=0\ncamera_vertical_ms=0\ncamera_horizontal_ms=0\ncamera_angle_ms=0\n"
                   "camera_light_vertical_ms=75\ncamera_light_horizontal_ms=50\ncamera_light_angle_ms=75\n"
                   "camera_heavy_vertical_ms=200\ncamera_heavy_horizontal_ms=150\ncamera_heavy_angle_ms=200\n"
-                  "spherical_aim=1\nleg_control=0\nleg_stiffness_pct=100\nleg_damping_pct=100\nleg_coupling_pct=50\nleg_double_tap_ms=300\npunch_view_ease_ms=250\nmove_haptics_pct=100\nview_yaw_source=1\nsound_trace=0\njump_handoff_ms=250\nair_view_ease_ms=200\nanim_yaw_sway_pct=20\nturn_in_place_deg=35\npassive_legs_pct=60\npassive_coupling_pct=15\nmovement_mode=0\nrear_snap_turn_ms=200\nanimated_torso_twist=80\nanim_forearm_fallback_deg=60\ncamera_steady_vertical_ms=200\ncamera_steady_horizontal_ms=200\ncamera_steady_angle_ms=200\ncamera_horizon_level_pct=0\ncamera_vr_stabilization=1\nswing_kick_manual=1\nswing_kick_auto=1\nleg_hold_everywhere=0\nswing_kick_grunt=0\nwall_brake=1\ngrip_fling=1\ngrip_stop_pct=200\ngrip_fling_gain_pct=130\ngrip_fling_max=9\nhand_grab=1\nhand_grab_force=1200\nenemy_hold_cost=1\nhand_grab_class_rules=1\nkicks=1\nkick_gaze_cone_deg=40\nkick_spin_pct=30\nground_kicks=1\nenemy_joints=0\nenemy_limb_zones=0\nphysical_tethers=1\ntether_particles=24\ntether_substeps=8\nleg_air_crouch=1\nleg_reach_spread=1\nair_poses=1\ndirectional_flips=1\nair_fists=1\nanimated_web_grip=1\nanimated_punch_fists=1\nweb_hold_in_hand=1\n"
+                  "spherical_aim=1\nleg_control=0\nleg_stiffness_pct=100\nleg_damping_pct=100\nleg_coupling_pct=50\nleg_double_tap_ms=300\npunch_view_ease_ms=250\nmove_haptics_pct=100\nview_yaw_source=1\nsound_trace=0\njump_handoff_ms=250\nair_view_ease_ms=200\nanim_yaw_sway_pct=20\nturn_in_place_deg=35\npassive_legs_pct=60\npassive_coupling_pct=15\nmovement_mode=0\nrear_snap_turn_ms=200\nanimated_torso_twist=80\nanim_forearm_fallback_deg=60\ncamera_steady_vertical_ms=200\ncamera_steady_horizontal_ms=200\ncamera_steady_angle_ms=200\ncamera_horizon_level_pct=0\ncamera_vr_stabilization=1\nswing_kick_manual=1\nswing_kick_auto=1\nleg_hold_everywhere=0\nswing_kick_grunt=0\nwall_brake=1\ngrip_fling=1\ngrip_stop_pct=200\ngrip_fling_gain_pct=130\ngrip_fling_max=9\nhand_grab=1\nhand_grab_force=1200\nenemy_hold_cost=1\nhand_grab_class_rules=1\nkicks=1\nkick_gaze_cone_deg=40\nkick_spin_pct=30\nground_kicks=1\nenemy_joints=0\nenemy_limb_zones=0\nphysical_tethers=1\ntether_particles=24\ntether_substeps=8\nleg_air_crouch=1\nleg_reach_spread=1\nair_poses=1\ndirectional_flips=1\nair_fists=1\ncomfort_vignette=0\nanimated_web_grip=1\nanimated_punch_fists=1\nweb_hold_in_hand=1\n"
                   "camera_pitch_pct=100\ncamera_roll_pct=100\ncamera_bob_vertical_pct=100\ncamera_bob_side_pct=100\n"
                   "camera_head_angle_deg=0\n"
                   "sidestep=1\nsidestep_distance_cm=200\nsidestep_ms=180\nsidestep_cooldown_ms=300\n"
@@ -26029,6 +26195,18 @@ int main() {
                   "wall_grip_jump_lock=1\n"
                   "web_rope_grip=1\n"
                   "level_head_lock=1\n"
+                  "body_follows_view=1\n"
+                  "body_follow_fights=0\n"
+                  "body_follow_soft_deg=60\n"
+                  "body_follow_soft_ms=400\n"
+                  "body_follow_hard_deg=100\n"
+                  "view_jump_log=1\n"
+                  "smooth_view_handoff=1\n"
+                  "smooth_view_handoff_ms=300\n"
+                  "smooth_view_handoff_speed_cm_s=150\n"
+                  "smooth_view_cap_mm=20\n"
+                  "smooth_view_cap_cdeg=100\n"
+                  "unified_handoff=1\n"
                   "swing_rope_weight_pct=100\n"
                   "swing_rope_drag_pct=100\n"
                   "kick_lunge=1\n"
@@ -26064,7 +26242,7 @@ int main() {
                   "crime_best=0\n"
                   "crime_best_stops=0\n"
                   "log_level=1\n"
-                  "movement_defaults=27\n",
+                  "movement_defaults=29\n",
               "the defaults' text");
         Values changed = defaults;
         changed.recordingFov = 140;
@@ -32134,6 +32312,87 @@ int main() {
                   summed,
               "flapping not capped and summed up");
     });
+    test("the game's texts in VR wording: each for its English words only, its buttons in plain text", [] {
+        const auto all = vr_texts::all();
+        check(all.size() >= 600, "the VR wording table is nearly empty");
+        bool ordered = true, filled = true, found = true, given = true, back = true, tokens = true, plain = true,
+             spans = true, short_labels = true;
+        uint32_t absent = 1;
+        for (size_t i = 0; i < all.size(); ++i) {
+            const auto& e = all[i];
+            ordered &= !i || all[i - 1].hash < e.hash;
+            filled &= !e.tag.empty() && !e.english.empty() && !e.vr.empty() && e.vr != e.english;
+            found &= vr_texts::find(e.hash) == &e;
+            // Only for the English words it was written for: another language, or a changed line, keeps its own.
+            const std::string other = std::string(e.english) + " ";
+            given &= vr_texts::forText(e.hash, e.english) == e.vr.data() && !vr_texts::forText(e.hash, other);
+            // The demand stays the game's: the wording, by pointer or copied on, asks for what the English named
+            // (with the other texts' it stands for too, where several share it).
+            const std::string copied(e.vr);
+            const auto english = prompt_buttons::forText(e.english);
+            prompt_buttons::Demand byPointer, byWords;
+            back &= vr_texts::asked(e.vr.data(), {}, byPointer) && vr_texts::asked(copied.c_str(), copied, byWords) &&
+                    byPointer == byWords && (byPointer.buttons & english.buttons) == english.buttons &&
+                    (byPointer.leftTrigger || !english.leftTrigger) &&
+                    (byPointer.rightTrigger || !english.rightTrigger) && (byPointer.hold || !english.hold);
+            for (size_t at = e.vr.find('['); at != std::string_view::npos; at = e.vr.find('[', at + 1)) {
+                const size_t end = e.vr.find(']', at);
+                tokens &= end != std::string_view::npos && vr_texts::tokenAllowed(e.vr.substr(at, end - at + 1));
+            }
+            for (const char c : e.vr)
+                plain &= c >= ' ' && c <= '~' && c != '`';
+            size_t opened = 0, closed = 0;
+            for (size_t at = e.vr.find("<span"); at != std::string_view::npos; at = e.vr.find("<span", at + 1))
+                ++opened;
+            for (size_t at = e.vr.find("</span>"); at != std::string_view::npos; at = e.vr.find("</span>", at + 1))
+                ++closed;
+            spans &= opened == closed && e.vr.find('*') == std::string_view::npos;
+            // The HUD's prompt lines and the Moves List's button column are short.
+            if (e.tag.starts_with("CTRL_ACTION_") || e.tag.starts_with("HUD_MSG_") || e.tag.ends_with("_BTNS"))
+                short_labels &= e.vr.size() <= 40;
+            absent += absent == e.hash;
+        }
+        check(ordered, "the table is not in the order of its hashes");
+        check(filled, "an entry with no tag, no English or no VR wording");
+        check(found, "an entry not found by its hash");
+        check(given, "a VR wording given for words it was not written for");
+        check(back, "a VR wording that does not lead back to the game's English");
+        check(tokens, "a VR wording shows a button's icon instead of its name");
+        check(plain, "a VR wording with a character beyond plain ASCII (curly quotes, dashes) or a control");
+        check(spans, "a VR wording with unbalanced emphasis");
+        check(short_labels, "a prompt line or a button column over 40 characters");
+        check(!vr_texts::find(absent) && !vr_texts::forText(absent, "Press [BTN_A] to jump."),
+              "a hash with no entry was given one");
+        prompt_buttons::Demand none;
+        check(!vr_texts::asked("[BTN_Y] Interact", "[BTN_Y] Interact", none) && !vr_texts::asked(nullptr, {}, none),
+              "a text that is no VR wording was taken for one");
+        check(vr_texts::tokenAllowed("[BLACKCAT_ICON]") && !vr_texts::tokenAllowed("[BTN_A]") &&
+                  !vr_texts::tokenAllowed("[BTN_RB]") && !vr_texts::tokenAllowed("[STICK_LEFT]") &&
+                  !vr_texts::tokenAllowed("[DPAD_DOWN]") && !vr_texts::tokenAllowed("[ACTION_WEB_YANK]"),
+              "the game's pictures a VR wording may show, and no button's icon");
+        // A help line in VR wording still asks for the game's own buttons (game_prompts::askedBy reads them from
+        // the English): the leaks' wording names triggers, the game waits for its LT and RB. The gadget wheel's
+        // three lines share one wording, which asks for each one's bumper.
+        int seen = 0;
+        for (const auto& e : all) {
+            prompt_buttons::Demand d;
+            if (e.tag == "TUT_OM_ACID_LEAKS") {
+                ++seen;
+                check(vr_texts::asked(e.vr.data(), {}, d) && d.leftTrigger &&
+                          (d.buttons & prompt_buttons::padRightShoulder),
+                      "the leaks' VR wording lost the game's LT and RB");
+                check(!prompt_buttons::forText(e.vr).any(), "the leaks' VR wording names a pad button itself");
+            }
+            if (e.tag == "TUT_WEAPONWHEEL_ALT") {
+                ++seen;
+                check(vr_texts::asked(e.vr.data(), {}, d) &&
+                          (d.buttons & (prompt_buttons::padLeftShoulder | prompt_buttons::padRightShoulder)) ==
+                              (prompt_buttons::padLeftShoulder | prompt_buttons::padRightShoulder),
+                      "the gadget wheel's shared wording lost a variant's bumper");
+            }
+        }
+        check(seen == 2, "the leaks' or the gadget wheel's line is not in the table");
+    });
 
     test("Native Animation: headset smoothing calms animated-head noise and snaps a cut", [] {
         using namespace headset_smoothing;
@@ -33553,7 +33812,8 @@ int main() {
     test("Native Animation: combined menu inventory and upstream-compatible v39 settings packet", [] {
         using namespace vr_settings;
         const auto& all = rows();
-        check(all.size() == 242 + na_help::pageCount && static_cast<unsigned>(lastItem) < 256, "row/Item bounds");
+        check(all.size() == settingRowCount + na_help::pageCount && static_cast<unsigned>(lastItem) < 256,
+              "row/Item bounds");
         std::array<unsigned, 256> seen{};
         size_t start = all.size();
         for (size_t i = 0; i < all.size(); ++i) {
