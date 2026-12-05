@@ -1,10 +1,10 @@
 # Native Animation cumulative 0.8.5 source provenance
 
-## Current user-approved cumulative integration — Dec 5, 2026 (52c2a8f)
+## Current user-approved cumulative integration — Dec 5, 2026 (161985f)
 
 Authoritative working source:
-`52c2a8f1774bad3d47175e5c2126ff27768a8615`
-https://github.com/tyronmiller55-spec/SpidyVR/commit/52c2a8f1774bad3d47175e5c2126ff27768a8615
+`161985f3bf862f079fc1255a22c2a40fc7fb2331`
+https://github.com/tyronmiller55-spec/SpidyVR/commit/161985f3bf862f079fc1255a22c2a40fc7fb2331
 
 Branch `feat/088-na-polish`: 0.8.8-na-beta4.5, the testers' CURRENT. Official Spidy
 0.8.8 (`cf0b279`) plus Native Animation Beta 4, the beta4a/4b polish (point-jump
@@ -30,10 +30,10 @@ Exact tree parity policy (same as before, verified with Git blob IDs and modes):
 - `.github/workflows/release.yml` remains deliberately omitted. No workflow, rule
   change or automatic publication is added.
 
-Windows build of `52c2a8f`: the Release workflow on `feat/088-na-polish` with
+Windows build of `161985f`: the Release workflow on `feat/088-na-polish` with
 `publish=false`. The run URL, SHA-256 and byte size of the CI zip
-`Spidy-0.8.8-na-beta4.5-win64-52c2a8f.zip` (unpacks to
-`Spidy-0.8.8-player-torso-52c2a8f`) are recorded in the ✅ CURRENT release notes.
+`Spidy-0.8.8-na-beta4.5-win64-161985f.zip` (unpacks to
+`Spidy-0.8.8-player-torso-161985f`) are recorded in the ✅ CURRENT release notes.
 The local zip of the same tree has no bHaptics key; the CI zip is the player
 asset.
 

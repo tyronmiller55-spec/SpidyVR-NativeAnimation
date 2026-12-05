@@ -8,19 +8,19 @@ Insomniac, Sony or Marvel. Original authorship, support links and notices remain
 
 ## ⬇️ Download (players start here)
 
-**Get the current build from [Releases → Latest](https://github.com/tyronmiller55-spec/SpidyVR-NativeAnimation/releases/latest)**, the release marked **✅ CURRENT** (0.8.8-na-beta4.5, Dec 5): `Spidy-0.8.8-na-beta4.5-win64-52c2a8f.zip`. Releases and builds marked **OLD** or superseded (including the 0.8.8-na-beta4 CURRENT `4155d10`, the 0.8.7-na-beta3p CURRENT `b426479`, and every earlier test zip) are replaced by it.
+**Get the current build from [Releases → Latest](https://github.com/tyronmiller55-spec/SpidyVR-NativeAnimation/releases/latest)**, the release marked **✅ CURRENT** (0.8.8-na-beta4.5, Dec 5): `Spidy-0.8.8-na-beta4.5-win64-161985f.zip`. Releases and builds marked **OLD** or superseded (including the 0.8.8-na-beta4 CURRENT `4155d10`, the 0.8.7-na-beta3p CURRENT `b426479`, and every earlier test zip) are replaced by it.
 
 **Don't press the launcher's Update button** if it offers a later official Spidy (0.8.9 or newer): it would replace Native Animation with official Spidy. Official 0.8.8 itself is not offered as an update. The version label is `0.8.8-na-beta4.5`; the launcher's version parser stops at the hyphen, so this compares as official 0.8.8.
 
 1. Under **Assets**, download the `Spidy-…-win64-….zip` file (not "Source code").
-2. Extract the **entire** ZIP into a **new writable folder outside the game's install** (for example your Desktop). It unpacks to `Spidy-0.8.8-player-torso-52c2a8f`. Never copy files into the Marvel's Spider-Man Remastered folder or mix them with an older Spidy folder.
+2. Extract the **entire** ZIP into a **new writable folder outside the game's install** (for example your Desktop). It unpacks to `Spidy-0.8.8-player-torso-161985f`. Never copy files into the Marvel's Spider-Man Remastered folder or mix them with an older Spidy folder.
 3. Run **Spidy Launcher.exe** from that folder, open the **Native Animation** tab, and start VR, with the headset on and Meta Quest Link (or Virtual Desktop) running.
 
 Your own `spidy_vr.ini` carries over. Current features are on by default so you can try them (a switch you already turned off stays off). X and Y stay instant. No settings are required. The console should read `0.8.8-na-beta4.5`.
 
 On Meta Quest Link, **Turn off ASW (Quest Link)** is on by default and tries to disable Asynchronous Spacewarp at launch. You can still set **(PC) Asynchronous Spacewarp** to **Disabled** in Oculus Debug Tool if you want to confirm it. Off of the switch is advice only, as in Beta 4. The game folder is never written.
 
-## What's new in this build (52c2a8f, Dec 5)
+## What's new in this build (161985f, Dec 5)
 
 Since the previous CURRENT (`4155d10`, 0.8.8-na-beta4):
 
@@ -73,14 +73,14 @@ Settings revision is 35. Each new switch comes on once; a choice you already mad
 ## Current integrated source
 
 This cumulative snapshot contains working source
-[`52c2a8f1774bad3d47175e5c2126ff27768a8615`](https://github.com/tyronmiller55-spec/SpidyVR/commit/52c2a8f1774bad3d47175e5c2126ff27768a8615)
+[`161985f3bf862f079fc1255a22c2a40fc7fb2331`](https://github.com/tyronmiller55-spec/SpidyVR/commit/161985f3bf862f079fc1255a22c2a40fc7fb2331)
 (branch `feat/088-na-polish`), the testers' CURRENT 0.8.8-na-beta4.5 build, official 0.8.8 (`cf0b279`) plus Native Animation Beta 4, the beta4a/4b polish, and the features ported from 0.8.7-na-beta3y–aa. Runtime, tests and
-build tools match `52c2a8f` exactly. Only this README,
+build tools match `161985f` exactly. Only this README,
 [publication provenance](docs/NATIVE_ANIMATION_085_PROVENANCE.md)
 and the deliberate omission of the release workflow differ. Publication history
 is retained.
 
-The released ZIP is built from `52c2a8f` by the GitHub Actions Release workflow
+The released ZIP is built from `161985f` by the GitHub Actions Release workflow
 on `feat/088-na-polish` with `publish=false`. The exact SHA-256 and run URL are
 in the [✅ CURRENT release](https://github.com/tyronmiller55-spec/SpidyVR-NativeAnimation/releases/latest)
 notes (a local zip of the same tree has no bHaptics key; use the CI zip).
