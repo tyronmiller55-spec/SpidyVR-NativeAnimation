@@ -557,6 +557,10 @@ class GameTrackingRig {
     void handstandVrAir(bool vrAir) {
         handstandVrAir_ = vrAir;
     }
+    // HANDSTAND LANDING TOUCHDOWN: re-step the catch machine on this same frame
+    // with a judged land (no second tick of its clock). Writes the new output
+    // onto `out` (leap / grip locks included).
+    void handstandJudgeLand(GameMotionFrame& out);
     void momentumWallRun(float distance, float tilt, float bank, float lean) {
         momentumView_.distance = std::isfinite(distance) ? std::clamp(distance, .4f, 1.6f) : .95f;
         momentumView_.tilt = std::isfinite(tilt) ? std::clamp(tilt, -.523599f, .523599f) : .17453293f;
@@ -596,6 +600,12 @@ class GameTrackingRig {
     // ground, the old adoptEyes placement would have put the head from the
     // feet (the offset now discarded); -1 when nothing was done.
     float lockToFeet(Vec3 feet, Vec3 worldEyes, float worldLookYaw, const Pose& head);
+    // UNIFIED FEET LOCK (unified_feet_lock.hpp): the rig's origin minus the position lock's origin for `feet`
+    // (hybrid_handoff::lockedOrigin, the head's floor point on the feet): x/z across the ground, y the rig floor's
+    // height over the feet. Zero right after lockToFeet; what adoptEyes leaves. NaN when it cannot be told.
+    Vec3 offsetFromLock(Vec3 feet, const Pose& head) const;
+    // Move the rig's origin by `d` (the air bleed toward the lock); the last head goes with it.
+    void shiftOrigin(Vec3 d);
     // Across-ground distance of the tracked head's floor point from `feet`.
     float residualAcross(const Pose& head, Vec3 feet) const;
     // PUNCH VIEW EASE (view_ease.hpp): after lockToFeet, offset the whole
@@ -698,6 +708,7 @@ class GameTrackingRig {
     vr_stabilize::Settings vrStab_{};
     vr_stabilize::TiltFilter vrTilt_{};
     bool handstandVrAir_{}, handstandSampled_{}, handstandGround_{}, handstandAloft_{};
+    handstand::Handstand::Input handstandIn_{};
     float handstandFloorY_ = NAN;
     std::array<Vec3, 2> handstandRel_{};
     Vec3 bodyCentre_{std::numeric_limits<float>::quiet_NaN(), 0, 0};

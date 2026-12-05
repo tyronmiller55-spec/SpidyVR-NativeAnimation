@@ -1,6 +1,48 @@
 # Native Animation cumulative 0.8.5 source provenance
 
-## Current user-approved cumulative integration — Nov 29, 2026 (4155d10)
+## Current user-approved cumulative integration — Dec 5, 2026 (52c2a8f)
+
+Authoritative working source:
+`52c2a8f1774bad3d47175e5c2126ff27768a8615`
+https://github.com/tyronmiller55-spec/SpidyVR/commit/52c2a8f1774bad3d47175e5c2126ff27768a8615
+
+Branch `feat/088-na-polish`: 0.8.8-na-beta4.5, the testers' CURRENT. Official Spidy
+0.8.8 (`cf0b279`) plus Native Animation Beta 4, the beta4a/4b polish (point-jump
+teleport, late/heavy landings, beam telemetry, handstand landing touch, looser
+catch, kicks that finish), and the features ported from 0.8.7-na-beta3y–aa
+(Turn off ASW at Quest Link launch, side flips on a held A, pin feet at a
+switch). Settings revision 35. The version label is `0.8.8-na-beta4.5`:
+`parseVersion` stops at the hyphen, so this compares as official 0.8.8 and the
+Update button will not offer 0.8.8 over it. A later official Spidy (0.8.9 or
+newer) would still show as an update.
+
+The owner played the ported build, said "Yep, I tried it it feels good," and
+asked to update Native Animation CURRENT to beta 4.5 on the 0.8.8 rebase (`t79u`).
+
+Publication starts from live NativeAnimation main
+`0d0719d` (after PR #9), preserving history.
+The owner explicitly authorized this CURRENT release.
+
+Exact tree parity policy (same as before, verified with Git blob IDs and modes):
+- All tracked files other than the two below match the working source exactly.
+- `README.md` is publication-specific documentation.
+- This provenance document is additional publication-only documentation.
+- `.github/workflows/release.yml` remains deliberately omitted. No workflow, rule
+  change or automatic publication is added.
+
+Windows build of `52c2a8f`: the Release workflow on `feat/088-na-polish` with
+`publish=false`. The run URL, SHA-256 and byte size of the CI zip
+`Spidy-0.8.8-na-beta4.5-win64-52c2a8f.zip` (unpacks to
+`Spidy-0.8.8-player-torso-52c2a8f`) are recorded in the ✅ CURRENT release notes.
+The local zip of the same tree has no bHaptics key; the CI zip is the player
+asset.
+
+Off of revisions 30–32 plays as beta4a; off of 33–35 plays as beta4b. Off of
+UNIFIED HANDOFF still equals beta3r (except a web already out never predicts a
+landing mid-swing). A 0.8.7-na-beta3aa ini that already wrote the later keys
+keeps that choice.
+
+## Earlier integration — Nov 29, 2026 (4155d10)
 
 Authoritative working source:
 `4155d1019f9e7d4350a76daae4f4929bc3cf9045`

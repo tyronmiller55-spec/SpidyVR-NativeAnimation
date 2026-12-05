@@ -1,4 +1,5 @@
 #include "ui.hpp"
+#include "spidy/xr_connect.hpp"
 #include "imgui_internal.h"
 #include <algorithm>
 #include <cctype>
@@ -1849,6 +1850,22 @@ void App::nativeAnimation(ImVec2 origin, ImVec2 size) {
                        tabChanged = true;
                    }
                });
+        option("Pin feet at a switch",
+               "With Unified handoff: where your tracking space sits against Spider-Man's feet after a switch into "
+               "SpidyVR, which decides whether he floats off the ground, a perch or a wall. Every switch: your "
+               "floor goes onto his feet and the view eases there at most 2 m/s. Surfaces only: the same where "
+               "something is under him, and in the air the offset fades away by touchdown. Off: as beta4b. "
+               "Default: every switch.",
+               S(150), [&] {
+                   static constexpr const char* feetLockChoices[] = {"Off", "Every switch", "Surfaces only"};
+                   int index = std::clamp(tabOnly_.unifiedFeetLock, 0, 2);
+                   ImGui::PushFont(fonts_.semibold, 14);
+                   if (ImGui::Combo("##unifiedfeetlock", &index, feetLockChoices, 3)) {
+                       tabOnly_.unifiedFeetLock = index;
+                       tabChanged = true;
+                   }
+                   ImGui::PopFont();
+               });
         option("Smooth view handoff",
                "When Unified handoff is off: the view glides over about 0.3 s instead of jumping, and no more than "
                "2 cm or 1 degree your head didn't make reaches your eyes in a frame while it does. Your heading is "
@@ -1857,6 +1874,18 @@ void App::nativeAnimation(ImVec2 origin, ImVec2 size) {
                    bool on = tabOnly_.smoothViewHandoff;
                    if (toggle("##smoothviewhandoff", &on)) {
                        tabOnly_.smoothViewHandoff = on;
+                       tabChanged = true;
+                   }
+               });
+        option("Turn off ASW (Quest Link)",
+               "At launch, when the VR runtime is Meta Quest Link, Spidy runs Meta's Oculus Debug Tool command-line "
+               "tool to set Asynchronous Spacewarp off. If the tool is missing or fails, the console and "
+               "spidy-vr-start.log say so and the advice below stays. Oculus can put ASW back to Auto when its "
+               "service restarts, so this runs at every launch. Off: advice only, as beta4b. Default: on.",
+               S(42), [&] {
+                   bool on = tabOnly_.turnOffAsw;
+                   if (toggle("##turnoffasw", &on)) {
+                       tabOnly_.turnOffAsw = on;
                        tabChanged = true;
                    }
                });
@@ -3014,6 +3043,29 @@ void App::options(ImVec2 origin, ImVec2 size) {
                         tabChanged = true;
                     }
                 });
+            settingOption(Item::none, "Handstand landing touchdown",
+                "On a Native Animation landing, the handstand catch is told you touched down on that same frame. "
+                "Fixes a late swing sample that left the catch with no touchdown (touchdown input 0). Off: as "
+                "beta4a. Default: on.",
+                S(42), [&] {
+                    bool on = tabOnly_.handstandLandTouch;
+                    if (toggle("##handstandlandtouch", &on)) {
+                        tabOnly_.handstandLandTouch = on;
+                        tabChanged = true;
+                    }
+                });
+            settingOption(Item::none, "Easier handstand catch",
+                "A modest looser catch: 45 degrees inverted (was 60), hands 5 cm over the head (was 10), "
+                "a 500 ms window after touchdown (was 250-400), and a grip squeeze is enough when you are "
+                "inverted near the floor. Ordinary upright landings still do not catch. Off: as beta4a. "
+                "Default: on.",
+                S(42), [&] {
+                    bool on = tabOnly_.handstandCatchLoose;
+                    if (toggle("##handstandcatchloose", &on)) {
+                        tabOnly_.handstandCatchLoose = on;
+                        tabChanged = true;
+                    }
+                });
         });
         // BODY & LEGS / KICKS & COMBAT (beta polish M4): the NA rows that lived on MOVEMENT and FLIPS.
         group(legsPage, 0, "Flips (Native Animation)", [&] {
@@ -3051,6 +3103,18 @@ void App::options(ImVec2 origin, ImVec2 size) {
                        "Standing, hold the left stick to a side, ahead or back and tap A (let go within 0.18 s): a side "
                        "flip, front flip or backflip that way. Holding A is still the normal jump. On by default.",
                        S(42), [&] { tabToggle("##directionalflips", Item::directionalFlips); });
+            settingOption(Item::none, "Side flips on a held A",
+                       "With Directional flips: standing, hold the left stick to a side, then hold A and let go 0.25 to "
+                       "0.5 s after you pressed it: a side flip. A quick tap stays the jump (or the sidestep after a "
+                       "flick) with no delay; A held longer is still the charged leap. Forward and back flips stay A "
+                       "taps. Off: the side flip is a quick A tap, as beta4b. Default: on.",
+                       S(42), [&] {
+                           bool on = tabOnly_.sideFlipHold;
+                           if (toggle("##sideflipheld", &on)) {
+                               tabOnly_.sideFlipHold = on;
+                               tabChanged = true;
+                           }
+                       });
         });
         group(legsPage, 0, "Grip and tethers (experimental)", [&] {
             settingOption(
@@ -3489,6 +3553,11 @@ void App::options(ImVec2 origin, ImVec2 size) {
                    S(150), [&] { fineSlider("##kicklungereach", tabOnly_.kickLungeReachCm, 0, 400, 10, "%d cm", "Leg only"); });
             settingOption(Item::none, "Kick feel", "A kick that starts ticks both controllers, and a lunge adds the web strike's rush thump and sound. Landed kicks feel as before. Default: on.",
                    S(42), [&] { flagToggle("##kickfeel", tabOnly_.kickFeel); });
+            settingOption(Item::none, "Kicks play out",
+                "A kick or dive that is already playing in Native Animation is not handed to SpidyVR until it "
+                "ends, or 1.2 seconds if it sticks. Off: as beta4a (the jump timer or a kick gesture can cut "
+                "in at once). Default: on.",
+                S(42), [&] { flagToggle("##kickfinish", tabOnly_.kickFinish); });
             // BETA3F LAUNCHER END
         });
         // WEB ROPE AND KICKS (0.8.7-na-beta3g): the swing line's steps, load and wraps, and the kicks' ring, lunge,
@@ -3603,14 +3672,8 @@ void App::options(ImVec2 origin, ImVec2 size) {
         // Meta's runtime (chosen, or Automatic and Meta Quest Link is installed). Advice only.
         {
             const auto looksMeta = [](const Runtime& r) {
-                std::string name = r.name;
-                std::string manifest(r.manifest.begin(), r.manifest.end());
-                for (char& c : name)
-                    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-                for (char& c : manifest)
-                    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-                return name.find("oculus") != std::string::npos || name.find("meta") != std::string::npos ||
-                       manifest.find("oculus") != std::string::npos;
+                const std::string manifest(r.manifest.begin(), r.manifest.end());
+                return spidy::xr_connect::metaRuntime(r.name.c_str(), manifest.c_str());
             };
             bool showAsw = false;
             if (const Runtime* chosen = runtime())
@@ -3623,8 +3686,12 @@ void App::options(ImVec2 origin, ImVec2 size) {
                 ImGui::Dummy(ImVec2(0, S(6)));
                 ImGui::PushTextWrapPos(ImGui::GetCursorPos().x + ImGui::GetContentRegionAvail().x);
                 ImGui::TextUnformatted(
-                    "On Meta Quest Link, set (PC) Asynchronous Spacewarp to Disabled in Oculus Debug Tool "
-                    "(Service). This is advice only; the game does not change that setting.");
+                    tabOnly_.turnOffAsw
+                        ? "On Meta Quest Link, Turn off ASW (Quest Link) asks Meta's Oculus Debug Tool command-line "
+                          "tool to set (PC) Asynchronous Spacewarp to Disabled at every launch. If it cannot, the "
+                          "console says so: set it in Oculus Debug Tool (Service) yourself."
+                        : "On Meta Quest Link, set (PC) Asynchronous Spacewarp to Disabled in Oculus Debug Tool "
+                          "(Service). This is advice only; the game does not change that setting.");
                 ImGui::PopTextWrapPos();
             }
         }

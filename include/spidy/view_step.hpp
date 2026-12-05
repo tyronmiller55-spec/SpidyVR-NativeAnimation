@@ -32,6 +32,8 @@ inline constexpr float degrees = pi / 180.f;
 inline constexpr float logM = .02f;     // VIEW JUMP LOG: over 2 cm ...
 inline constexpr float logDeg = 1.f;    // ... or 1 degree in a frame
 inline constexpr float anchorCutM = .4f; // the anchor's own motion changed this much in a frame: a cut, not travel
+                                 // (docs/NA_BETA3.md, beta3x / beta3q regression: a 0.4 m rig step)
+inline constexpr float teleportM = 3.f; // a real teleport / load / cutscene: let through (also unified_handoff::teleportM)
 
 // A rotation as its axis times its angle (radians), and back.
 inline Vec3 toRotVec(Quat q) {
@@ -201,11 +203,14 @@ class Measure {
         // displacement is not the new travel: adopting that 1 m jump would
         // make the next ordinary step look like another jump. After a cut,
         // the next frame's actual travel becomes the reference, so a pendulum
-        // is not held to a stale pre-cut path (beta3w, t75u).
+        // is not held to a stale pre-cut path (beta3w, t75u). A >= 1 m anchor
+        // jump is not adopted either: keep the pre-jump travel (beta3z, ported
+        // onto beta4a's adopt-after-cut path; 99add2c / t168s1053).
         const bool adoptAfterCut = adoptTravel_;
-        if (adoptAfterCut && !sourceCut && finite(actualAnchorStep))
+        const bool smallTravel = finite(actualAnchorStep) && length(actualAnchorStep) < 1.f;
+        if (adoptAfterCut && !sourceCut && smallTravel)
             lastAnchorStep_ = actualAnchorStep;
-        else if (!cut && !sourceCut && finite(actualAnchorStep))
+        else if (!cut && !sourceCut && smallTravel)
             lastAnchorStep_ = actualAnchorStep;
         else if (sourceCut)
             lastAnchorStep_ = finite(anchorStep) ? anchorStep : Vec3{};
@@ -232,9 +237,9 @@ struct Params {
     float maxSpeed = 1.5f;     // smooth_view_handoff_speed_cm_s / 100: the offset never moves faster
     float capM = .02f;         // smooth_view_cap_mm / 1000: a frame's non-head motion, while a handoff is under way
     float capRad = 1.f * degrees; // smooth_view_cap_cdeg / 100 degrees
-    float teleportM = 3.f, teleportRad = 90.f * degrees; // a real teleport: let through
+    float teleportM = view_step::teleportM, teleportRad = 90.f * degrees; // a real teleport: let through
     float maxOffsetM = 2.f, maxOffsetRad = 60.f * degrees;
-    float windowSeconds = .6f; // a switch's handoff window (the cap applies to the whole step in it)
+    float windowSeconds = .6f; // a switch's handoff window (docs/NA_BETA3.md: the first 0.6 s after a switch)
 };
 inline Params paramsOf(int ms, int speedCmS, int capMm, int capCdeg) {
     Params p;
