@@ -324,7 +324,7 @@ struct Values {
     // from before it gets RUN CURVE on and EARLY JUMP QUICK TAP once (the
     // user: "movement fixes will be defaults"); after that the player's own
     // choice stands. Not a row. movement_defaults.
-    int movementDefaults = 29; // movementDefaultsRevision: a new file has seen them
+    int movementDefaults = 35; // movementDefaultsRevision: a new file has seen them
     // SOFT LANDING (the tab's SOFT LANDING; Swing::allowSoftLanding,
     // run_update::softLandVertical): a fall the swing flies, with no web
     // holding, eases to 9 m/s down over its last 3 m (or 0.35 s), its speed
@@ -440,6 +440,21 @@ struct Values {
     // stack (landing snap, place, glides, takeover blends, the comfort cap on a switch) is idle.
     // Off equals beta3r. Default: on.
     bool unifiedHandoff = true;
+    // UNIFIED FEET LOCK (0.8.8-na-beta4.5, settings revision 35; the owner, Dec 4 t175u, ported Dec 5
+    // t78s561/t79u; unified_feet_lock.hpp, docs/plans/floating-1204.md): with Unified handoff, where the
+    // tracking space sits against the actor's feet. 0 off (beta4b: it stays on the shown eyes, off the
+    // ground / a perch / a wall by the switch's offset), 1 every switch (the origin goes over the feet,
+    // the shown eyes eased onto it, at most 2 m/s), 2 only where a surface is under him (a pure-air
+    // entry bleeds toward the lock so it is nearly zero by touchdown). Idle with Unified handoff off.
+    // Never writes view yaw. Default: 1. unified_feet_lock.
+    int unifiedFeetLock = 1;
+    // TURN OFF ASW (QUEST LINK) (ported to 0.8.8-na-beta4.5, settings revision 33; the owner, Dec 4
+    // t168u: "turn off ASW by default", ported Dec 5 t78s561/t79u; tools/asw_off.py): at game launch,
+    // when the session's OpenXR runtime is Meta's, the session runs Meta's OculusDebugToolCLI.exe with
+    // a temporary command file "server: asw.Off" / "exit". A missing tool or a failure is logged
+    // (start console, spidy-vr-start.log) and the beta4b advice stays; the launch never fails. The
+    // game folder is never written. Off: nothing runs, advice only, as beta4b. Default: on. turn_off_asw.
+    bool turnOffAsw = true;
     // SMOOTHING (the tab's SMOOTHING; Off|Low|Medium|High|Max, default Off):
     // ease the view toward the headset's look. Translation stays current, so
     // leaning and travel do not trail. Not a Settings / Command field.
@@ -472,15 +487,12 @@ struct Values {
     // (angular momentum). A double tap up zips, down heals. Off by default.
     // LEG STIFFNESS, LEG DAMPING: percent of the springs' defaults (1.6 Hz,
     // 0.35); LEG COUPLING: percent of the legs' full turn on the body.
-    // leg_double_tap_ms (spidy_vr.ini only): the double tap's window; unused
-    // since November 12 (engaged legs never zip or heal), kept so old files
-    // read the same. November 12 (t67u, leg_hold.hpp): the legs engage while
+    // November 12 (t67u, leg_hold.hpp): the legs engage while
     // Y+X are held and stay while the right stick is moved; neutral ends
     // them. No setting (the thumb rest tap and leg_toggle_input are gone; an
-    // old leg_toggle_input line is ignored).
+    // old leg_toggle_input or leg_double_tap_ms line is ignored).
     bool legControl = false;
     int legStiffnessPct = 100, legDampingPct = 100, legCouplingPct = 50;
-    int legDoubleTapMs = 300;
     // RUN SPEED, percent (the tab's RUN SPEED; Swing::setRunSpeedPercent):
     // scales the speed SpidyVR's OWN ground run (SPIDY RUN and RUN FROM
     // STANDING) puts the body at, 50 to 200. The game's native run/sprint is
@@ -722,6 +734,12 @@ struct Values {
     // DIRECTIONAL FLIPS (ground_flip.hpp's TapTrigger): standing, the left stick held to a side, ahead or back and a
     // quick A tap flips that way. Off, A is never held back. directional_flips.
     bool directionalFlips = true;
+    // SIDE FLIPS ON A HELD A (ground_flip.hpp TapTrigger, 0.8.8-na-beta4.5, settings revision 34; the owner,
+    // Dec 4 t172s1080, ported Dec 5 t78s561/t79u): with Directional flips, the left stick held to a side, then A
+    // held and let go 0.25 to 0.5 s after the press, is the side flip. A is never held back: a quick tap stays
+    // the game's jump (or the sidestep after a flick), and a hold past 0.5 s stays the charged leap. Forward and
+    // back taps are unchanged. Off: the side flip is the A tap of beta4b. Default: on. side_flip_hold.
+    bool sideFlipHold = true;
     // POINT JUMP (point_jump.hpp; the user, November 11; EngineBot's plan):
     // touching a surface, A+B (or hold B, then A) charges a jump the way you
     // look. A tap is a quick jump at the tap speed; held up to CHARGE TIME a
@@ -840,6 +858,21 @@ struct Values {
     // push or leap, and the grip shoots no web. Let go of the grip to push, leap or step out, as before. Off: as
     // beta3m (a squeeze after the catch ends the handstand).
     bool handstandGripHold = true;
+    // HANDSTAND LANDING TOUCHDOWN (0.8.8-na-beta4b, settings revision 30; the owner, Nov 29,
+    // cards t77s540 / t77s544): on a hybrid landing (T→G) the catch machine is fed the real
+    // touchdown on that same frame, so a late swing sample no longer leaves "landing handoff
+    // without a touchdown judged" / touchdown input 0. Off: as beta4a (the first handstand
+    // step keeps the earlier swing sample).
+    bool handstandLandTouch = true;
+    // EASIER HANDSTAND CATCH (0.8.8-na-beta4b, settings revision 31; the owner, Nov 29,
+    // cards t77s540 / t77s544): a modest looser catch, from the beta3x session (0 catches
+    // in ~60 tries; inverted landings failed "hands not over the head", ordinary 0 deg
+    // landings failed "not inverted enough", and 55 windows closed at 250 ms). On: the
+    // catch angle is 45 deg (was 60), the arms-over-head gate is 5 cm (was 10), the
+    // touchdown window is 500 ms (was 250-400), and a grip squeeze is a primary catch
+    // when inverted enough near the floor, even without a judged touchdown edge or both
+    // palms counted. Off: as beta4a (the sliders and the existing grip-hold path).
+    bool handstandCatchLoose = true;
     // FULL-LENGTH SWING LINES (beta2, swing_line.hpp; the owner, Nov 20 t81u: "Yes, reel should shorten one-for-one,
     // the line should stay full. Let's add this as a toggle option."): a swing web is drawn as long as it was when it
     // caught, its slack hanging (the combat webs' rope), shortened only by the reel. Visual only: the swing is as
@@ -1020,6 +1053,11 @@ struct Values {
     // gesture taken is felt at once; a kick that lunges adds the strike rush's thump and sound (BLOW SOUNDS
     // OFF silences it). A landed kick's blow feels and sounds as before (the strikes'). Off: as beta3e.
     bool kickFeel = true;
+    // KICKS PLAY OUT (0.8.8-na-beta4b, settings revision 32; the owner, Nov 29, cards
+    // t77s540 / t77s544): a mid-kick animation (an air or swing kick, or a dive) is not
+    // handed to SpidyVR until the kick ends, with a 1.2 s cap so it cannot stick. Off:
+    // as beta4a (the jump timer and a kick gesture's intent break still cut in at once).
+    bool kickFinish = true;
     // ROPE STABILITY (0.8.7-na-beta3g; the owner, Nov 22 t97u: "they seem to build up kinetic energy and become
     // volatile, never settling ... the rope seems jittery and jumpy ... it feels like a step issue"; swing_line::
     // Input::stable): the swing line's sim steps at a fixed 1/600 s out of the frames' time (beta3f: 8 steps a
@@ -1717,7 +1755,7 @@ int presetOf(const Values&);
 // keys do): what tests check the table against.
 bool presetKnows(std::string_view key);
 // The movement defaults' revision (Values::movementDefaults) this build has.
-inline constexpr int movementDefaultsRevision = 29;
+inline constexpr int movementDefaultsRevision = 35;
 // November 12 movement cleanup: a settings file (that text) older than
 // movementDefaultsRevision gets the new movement defaults once - RUN CURVE
 // on, EARLY JUMP at least QUICK TAP - and is marked as having seen them; a

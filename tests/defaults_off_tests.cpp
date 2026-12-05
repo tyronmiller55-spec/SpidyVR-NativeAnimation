@@ -5,7 +5,7 @@
 // revision 25 (beta3n) turns WALL RUN PUSH, WALL FLING ANY WAY, STICKY PALMS and
 // GRIP HOLDS THE HANDSTAND on once, and revision 26 (beta3o) WALL SLIDE POSE and
 // GRIP LOCKS THE WALL JUMP and ROPE GRIP, and revision 27 (beta3p) LEVEL KEEPS HIM WITH YOU and HEAD LEVEL
-// as the default (a saved FULL becomes LEVEL once), and revision 28 (beta3q) BODY FOLLOWS VIEW, and revision 29 (beta3s) UNIFIED HANDOFF.
+// as the default (a saved FULL becomes LEVEL once), and revision 28 (beta3q) BODY FOLLOWS VIEW, and revision 29 (beta3s) UNIFIED HANDOFF, and revision 30 (beta4b) HANDSTAND LANDING TOUCHDOWN, and revision 31 EASIER HANDSTAND CATCH, and revision 32 KICKS PLAY OUT, and revision 33 (0.8.8-na-beta4.5) TURN OFF ASW (QUEST LINK), and revision 34 SIDE FLIPS ON A HELD A, and revision 35 UNIFIED FEET LOCK.
 #include "spidy/vr_settings.hpp"
 #include <cstdio>
 #include <cstdlib>
@@ -27,7 +27,7 @@ void check(bool ok, const char* what) {
 }
 
 int main() {
-    check(movementDefaultsRevision == 29, "this tree is not at revision 29");
+    check(movementDefaultsRevision == 35, "this tree is not at revision 35");
     check(!Values{}.crimeRun && Values{}.crimeStartScore == 20000 && Values{}.crimeHud && Values{}.crimeRealCrimes,
           "Crime Run's defaults (off, 20,000, HUD, real crimes)");
     const std::string onlyRev = "movement_defaults=23\n";
@@ -68,7 +68,7 @@ int main() {
 
     const std::string text = tabOnlyText(Values{});
     check(text.find("crime_run=0\n") != std::string::npos, "the defaults' text did not carry crime_run=0");
-    check(text.find("movement_defaults=29\n") != std::string::npos, "the defaults' text did not carry movement_defaults=29");
+    check(text.find("movement_defaults=35\n") != std::string::npos, "the defaults' text did not carry movement_defaults=35");
 
     // Revision 25 (beta3n): the walls' feel comes on once; a 0 chosen after it stays; off is beta3m's wall.
     const std::string rev24 = "movement_defaults=24\nwall_run_push=0\nwall_fling_any_way=0\nsticky_palms=0\nhandstand_grip_hold=0\n";
@@ -125,6 +125,78 @@ int main() {
     const std::string kept29 = "movement_defaults=29\nunified_handoff=0\n";
     check(!withMovementDefaults(withTabOnly({}, kept29), kept29).unifiedHandoff,
           "a 0 chosen after revision 29 was overwritten");
+    check(Values{}.handstandLandTouch, "HANDSTAND LANDING TOUCHDOWN's default (on)");
+    const std::string rev29 = "movement_defaults=29\nhandstand_land_touch=0\n";
+    check(withMovementDefaults(withTabOnly({}, rev29), rev29).handstandLandTouch,
+          "revision 30 did not turn HANDSTAND LANDING TOUCHDOWN on once");
+    const std::string kept30 = "movement_defaults=30\nhandstand_land_touch=0\n";
+    check(!withMovementDefaults(withTabOnly({}, kept30), kept30).handstandLandTouch,
+          "a 0 chosen after revision 30 was overwritten");
+    check(Values{}.handstandCatchLoose, "EASIER HANDSTAND CATCH's default (on)");
+    const std::string rev30 = "movement_defaults=30\nhandstand_catch_loose=0\n";
+    check(withMovementDefaults(withTabOnly({}, rev30), rev30).handstandCatchLoose,
+          "revision 31 did not turn EASIER HANDSTAND CATCH on once");
+    const std::string kept31 = "movement_defaults=31\nhandstand_catch_loose=0\n";
+    check(!withMovementDefaults(withTabOnly({}, kept31), kept31).handstandCatchLoose,
+          "a 0 chosen after revision 31 was overwritten");
+    check(Values{}.kickFinish, "KICKS PLAY OUT's default (on)");
+    const std::string rev31 = "movement_defaults=31\nkick_finish=0\n";
+    check(withMovementDefaults(withTabOnly({}, rev31), rev31).kickFinish,
+          "revision 32 did not turn KICKS PLAY OUT on once");
+    const std::string kept32 = "movement_defaults=32\nkick_finish=0\n";
+    check(!withMovementDefaults(withTabOnly({}, kept32), kept32).kickFinish,
+          "a 0 chosen after revision 32 was overwritten");
+    // Revision 33 (0.8.8-na-beta4.5): TURN OFF ASW (QUEST LINK) comes on once; a 0 chosen after it stays.
+    check(Values{}.turnOffAsw, "TURN OFF ASW (QUEST LINK)'s default (on)");
+    const std::string rev32 = "movement_defaults=32\nkick_finish=0\n";
+    const Values m32 = withMovementDefaults(withTabOnly({}, rev32), rev32);
+    check(m32.turnOffAsw, "revision 33 did not turn TURN OFF ASW (QUEST LINK) on once");
+    check(!m32.kickFinish, "revision 33 changed a kick switch chosen before it");
+    check(m32.sideFlipHold, "revision 34 did not turn SIDE FLIPS ON A HELD A on a beta4b file");
+    check(m32.unifiedFeetLock == 1, "revision 35 did not turn UNIFIED FEET LOCK on a beta4b file");
+    check(m32.movementDefaults == 35, "a beta4b file was not marked revision 35");
+    const std::string kept33 = "movement_defaults=33\nturn_off_asw=0\n";
+    check(!withMovementDefaults(withTabOnly({}, kept33), kept33).turnOffAsw,
+          "a 0 chosen after revision 33 was overwritten");
+    check(tabOnlyText(Values{}).find("turn_off_asw=1\n") != std::string::npos, "turn_off_asw is not written");
+    const std::string read33 = "turn_off_asw=0\n";
+    check(!withTabOnly({}, read33).turnOffAsw, "turn_off_asw=0 was not read");
+    // A 0.8.7-na-beta3aa ini used revision 31 for turn_off_asw / side flips / feet lock, not
+    // for the beta4b handstand and kick keys. Keep the 0.8.7 choices and still apply 30-32.
+    const std::string from087 = "movement_defaults=31\nturn_off_asw=0\n";
+    const Values m087 = withMovementDefaults(withTabOnly({}, from087), from087);
+    check(!m087.turnOffAsw, "a 0.8.7-na-beta3aa turn_off_asw=0 was overwritten");
+    check(m087.handstandLandTouch && m087.handstandCatchLoose && m087.kickFinish,
+          "a 0.8.7-na-beta3aa ini did not get the beta4b handstand and kick defaults");
+    check(m087.movementDefaults == 35, "a 0.8.7-na-beta3aa ini was not marked revision 35");
+    check(m087.unifiedFeetLock == 1, "a 0.8.7-na-beta3aa ini without unified_feet_lock did not get EVERY SWITCH");
+    check(Values{}.sideFlipHold, "SIDE FLIPS ON A HELD A's default (on)");
+    const std::string rev33 = "movement_defaults=33\nturn_off_asw=0\n";
+    const Values m33 = withMovementDefaults(withTabOnly({}, rev33), rev33);
+    check(m33.sideFlipHold, "revision 34 did not turn SIDE FLIPS ON A HELD A on once");
+    check(!m33.turnOffAsw, "revision 34 changed an ASW switch chosen before it");
+    const std::string kept34 = "movement_defaults=34\nside_flip_hold=0\n";
+    check(!withMovementDefaults(withTabOnly({}, kept34), kept34).sideFlipHold,
+          "a 0 chosen after revision 34 was overwritten");
+    const std::string from087flips = "movement_defaults=31\nturn_off_asw=1\nside_flip_hold=0\n";
+    const Values m087f = withMovementDefaults(withTabOnly({}, from087flips), from087flips);
+    check(!m087f.sideFlipHold, "a 0.8.7-na-beta3aa side_flip_hold=0 was overwritten");
+    check(m087f.handstandLandTouch && m087f.kickFinish, "a 0.8.7 side-flip ini missed beta4b defaults");
+    check(Values{}.unifiedFeetLock == 1, "UNIFIED FEET LOCK's default (every switch)");
+    const std::string rev34 = "movement_defaults=34\nside_flip_hold=0\n";
+    const Values m34 = withMovementDefaults(withTabOnly({}, rev34), rev34);
+    check(m34.unifiedFeetLock == 1, "revision 35 did not turn UNIFIED FEET LOCK on once");
+    check(!m34.sideFlipHold, "revision 35 changed a side-flip switch chosen before it");
+    const std::string kept35 = "movement_defaults=35\nunified_feet_lock=0\n";
+    check(withMovementDefaults(withTabOnly({}, kept35), kept35).unifiedFeetLock == 0,
+          "a 0 chosen after revision 35 was overwritten");
+    const std::string kept35b = "movement_defaults=35\nunified_feet_lock=2\n";
+    check(withMovementDefaults(withTabOnly({}, kept35b), kept35b).unifiedFeetLock == 2,
+          "a 2 chosen after revision 35 was overwritten");
+    const std::string from087feet = "movement_defaults=31\nturn_off_asw=1\nunified_feet_lock=0\n";
+    const Values m087feet = withMovementDefaults(withTabOnly({}, from087feet), from087feet);
+    check(m087feet.unifiedFeetLock == 0, "a 0.8.7-na-beta3aa unified_feet_lock=0 was overwritten");
+    check(m087feet.handstandLandTouch && m087feet.sideFlipHold, "a 0.8.7 feet-lock ini missed later defaults");
 
     // Off of Crime Run matches "no mode": the previous build has no run, no HUD key, no fifth app.
     Values off;

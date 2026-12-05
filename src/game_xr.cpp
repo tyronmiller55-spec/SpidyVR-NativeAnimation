@@ -31,6 +31,7 @@
 #include "spidy/point_bullet.hpp"
 #include "spidy/point_jump.hpp"
 #include "spidy/sidestep.hpp"
+#include "spidy/move_block.hpp"
 #include "spidy/grip.hpp"
 #include "spidy/swing_kick.hpp"
 #include "spidy/air_kick.hpp"
@@ -39,6 +40,7 @@
 #include "spidy/level_head_lock.hpp"
 #include "spidy/body_follow.hpp"
 #include "spidy/view_step.hpp"
+#include "spidy/unified_feet_lock.hpp"
 #include "spidy/unified_handoff.hpp"
 #include "spidy/game_joints.hpp"
 #include "spidy/web_aim.hpp"
@@ -138,6 +140,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <ctime>
 #include <cstring>
 #include <limits>
 #include <memory>
@@ -1269,12 +1272,77 @@ DWORD WINAPI run(void*) {
             }
             runtime.initialize(device.Get(), queue, config.eyeSize, config.renderScale);
         }
-        // ASW advice (the owner, Nov 28 t66u/t67u): Meta Link's Asynchronous Spacewarp
-        // can break a session. Advice only; the game never writes that setting.
-        if (xr_connect::metaRuntime(runtime.runtimeName().c_str()))
-            diag_log::durable("vr start: advice: on Meta Quest Link, set Oculus Debug Tool > "
-                              "(PC) Asynchronous Spacewarp = Disabled (advice only; the game does "
-                              "not change it)");
+        // ASW advice (the owner, Nov 28 t66u/t67u; wording, Dec 4 polish, ported Dec 5):
+        // Meta Link's Asynchronous Spacewarp can break a session. The line
+        // depends on Turn off ASW (Quest Link): when on, point at the ASW:
+        // result from tools/asw_off.py; when off, keep the beta4b advice-only
+        // wording. The sidecar's first line is a UTC stamp; a missing stamp or
+        // one older than 10 minutes is from a previous launch and is ignored.
+        // Logging only; this module does not run the tool.
+        if (xr_connect::metaRuntime(runtime.runtimeName().c_str())) {
+            std::string aswStamp, aswResult;
+            bool aswFresh = false;
+            PWSTR folder{};
+            if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0, nullptr, &folder)) && folder) {
+                const std::wstring path = std::wstring(folder) + L"\\Spidy\\asw-launch.txt";
+                CoTaskMemFree(folder);
+                const HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                                nullptr, OPEN_EXISTING, 0, nullptr);
+                if (file != INVALID_HANDLE_VALUE) {
+                    char buffer[1024]{};
+                    DWORD got{};
+                    if (ReadFile(file, buffer, sizeof(buffer) - 1, &got, nullptr) && got) {
+                        std::string text(buffer, got);
+                        while (!text.empty() && (text.back() == '\n' || text.back() == '\r'))
+                            text.pop_back();
+                        const size_t cut = text.find_first_of("\r\n");
+                        const std::string first = cut == std::string::npos ? text : text.substr(0, cut);
+                        int y = 0, mo = 0, d = 0, h = 0, mi = 0, se = 0;
+                        if (first.size() >= 20 && first.back() == 'Z' &&
+                            sscanf(first.c_str(), "%d-%d-%dT%d:%d:%dZ", &y, &mo, &d, &h, &mi, &se) == 6) {
+                            aswStamp = first;
+                            if (cut != std::string::npos) {
+                                aswResult = text.substr(cut);
+                                while (!aswResult.empty() && (aswResult.front() == '\n' || aswResult.front() == '\r'))
+                                    aswResult.erase(aswResult.begin());
+                            }
+                            std::tm t{};
+                            t.tm_year = y - 1900;
+                            t.tm_mon = mo - 1;
+                            t.tm_mday = d;
+                            t.tm_hour = h;
+                            t.tm_min = mi;
+                            t.tm_sec = se;
+                            const std::time_t then = _mkgmtime(&t);
+                            const std::time_t now = std::time(nullptr);
+                            if (then != static_cast<std::time_t>(-1) && now != static_cast<std::time_t>(-1)) {
+                                const double age = std::difftime(now, then);
+                                aswFresh = age <= 600.0 && age >= -60.0;
+                            }
+                        }
+                    }
+                    CloseHandle(file);
+                }
+            }
+            const bool switchOff = aswFresh && (aswResult.find("is off; advice only") != std::string::npos ||
+                                               aswResult.find("advice only, as beta4b") != std::string::npos);
+            const bool switchOn = aswFresh && !aswResult.empty() && !switchOff;
+            if (switchOn)
+                diag_log::durable("vr start: advice: Turn off ASW (Quest Link) is on; see the ASW: line");
+            else
+                diag_log::durable("vr start: advice: on Meta Quest Link, set Oculus Debug Tool > "
+                                  "(PC) Asynchronous Spacewarp = Disabled (advice only; the game does "
+                                  "not change it)");
+            if (aswFresh && !aswResult.empty()) {
+                const std::string line = "vr start: " + aswResult;
+                diag_log::durable(line.c_str());
+            } else if (!aswStamp.empty() || !aswResult.empty()) {
+                const std::string line = aswStamp.empty()
+                    ? "vr start: ASW: ignored a stale result (no time stamp)"
+                    : "vr start: ASW: ignored a stale result from " + aswStamp;
+                diag_log::durable(line.c_str());
+            }
+        }
         connecting = false;
         D3D12Renderer overlay;
         overlay.initialize(device.Get(), queue);
@@ -1796,6 +1864,12 @@ DWORD WINAPI run(void*) {
         unified_handoff::Machine unifiedHandoff{};
         bool unifiedHoldTracked = false;
         int64_t unifiedHoldStartNs = -1;
+        // UNIFIED FEET LOCK mode 2 (unified_feet_lock.hpp): a pure-air entry keeps the 1:1 view and bleeds the rig's
+        // offset from the position lock away (pending = origin minus the lock), faster as the predicted landing nears.
+        bool unifiedFeetBleed = false;
+        Vec3 unifiedFeetPending{};
+        float unifiedFeetBleedEta = NAN;
+        int64_t beamLogNs = -1; // BEAM / PERCH telemetry (throttled)
         // FACING CHECK (facing_check.hpp): armed on each ownership event, a forced
         // hero turn waiting for the next frame's walk stick.
         facing_check::Check facingCheck{};
@@ -1942,7 +2016,7 @@ DWORD WINAPI run(void*) {
         native_body::Forearms kinematicsArms{};
         // FULL ARMS (review M3/M4): this frame's strike sample and its hold.
         hybrid_owner::StrikeHold strikeHold;
-        bool strikeRead{}, strikeUnderWay{};
+        bool strikeRead{}, strikeUnderWay{}, diveKickFlying{};
         int64_t strikeSequence{};
         int64_t trackingLockDiagAt{};
         int64_t animatedMovesDiagAt{};
@@ -2057,6 +2131,7 @@ DWORD WINAPI run(void*) {
         uint32_t airSerial{}, airFlagsSent = ~0u, airEventsSeen{}, airState{};
         uint32_t kickBusyRefused{}; // AIR KICKS: stacked gestures refused while a kick ran, since the first logged
         bool kickBusyLogged{};
+        bool kickFinishHoldLogged{}; // KICKS PLAY OUT: the hold line once per hold
         float airSentAge{}, airAngle{}, airSeconds{};
         // GROUND KICKS: the player stands slow with the setting on (this frame); the kick under way began
         // standing, and its foot from the feet (the swing's account).
@@ -3334,39 +3409,23 @@ DWORD WINAPI run(void*) {
                         // the gadget wheel, the pad layer, the calibration, a prompt
                         // naming A or B, a vent, a web line, the game's own crawl (a later
                         // milestone), a takeoff under way.
-                        const char* blockedBy = nullptr;
-                        if (!swingPointJump)
-                            blockedBy = "no swing export";
-                        else if (!(viewing && gameplay && motion.active && !flatScreen && spiderMan &&
-                                   recentPresentation(lastNewImageMs, GetTickCount64())))
-                            blockedBy = "not in play";
-                        else if (phone.open() || gadgetWheel.open())
-                            blockedBy = "phone or wheel";
-                        else if (padLayer.latched())
-                            blockedBy = "pad layer";
-                        else if (calibrationInput)
-                            blockedBy = "calibration";
-                        else if (namedPress.claimed() &
-                                 (game_pad::NamedPress::controlA | game_pad::NamedPress::controlB))
-                            blockedBy = "prompt";
-                        else if (motion.ventCrawl)
-                            blockedBy = "vent";
-                        else if (values.webLines && lineState.phase == 2 && lineState.onLine)
-                            blockedBy = "line";
-                        else if (pjFresh && !pjGameWall &&
-                                 swingState.wall == static_cast<uint32_t>(game_swing::Surface::game))
-                            blockedBy = "game crawl";
-                        // The game's FLOOR crawl flag (beta3f; the owner, Nov 22 t96u): as ground flips since
-                        // Nov 18, a refusal only in a duct, a roof confirmed over him (FloorCrawlRoof). The
-                        // beta3b log's 5 "denied game crawl" were all this flag in fights and ground moves,
-                        // with no duct.
-                        else if (pjFresh &&
-                                 floorCrawlRefuses(swingState.wall ==
-                                                       static_cast<uint32_t>(game_swing::Surface::floor),
-                                                   floorRoof))
-                            blockedBy = "the game's crawl in a duct (a roof over him)";
-                        else if (pjFresh && (swingState.takeoff || swingState.takeoffPhase))
-                            blockedBy = "takeoff";
+                        const char* blockedBy = spidy::move_block::pointJump({
+                            .hasExport = static_cast<bool>(swingPointJump),
+                            .inPlay = viewing && gameplay && motion.active && !flatScreen && spiderMan &&
+                                      recentPresentation(lastNewImageMs, GetTickCount64()),
+                            .phoneOpen = phone.open(),
+                            .wheelOpen = gadgetWheel.open(),
+                            .padLatched = padLayer.latched(),
+                            .calibration = calibrationInput,
+                            .claimed = namedPress.claimed(),
+                            .vent = motion.ventCrawl,
+                            .onWebLine = values.webLines && lineState.phase == 2 && lineState.onLine,
+                            .fresh = pjFresh,
+                            .gameWallJump = pjGameWall,
+                            .wall = swingState.wall,
+                            .floorDuct = floorRoof.duct(),
+                            .takeoff = swingState.takeoff || swingState.takeoffPhase,
+                        });
                         point_jump::Controller::Input gateIn;
                         gateIn.seconds = frame.seconds;
                         gateIn.contact = pjContact;
@@ -3563,10 +3622,16 @@ DWORD WINAPI run(void*) {
                                 diag_log::writef("point jump: off the surface %d ms after the launch",
                                                  static_cast<int>(pointJumpHoldAge * 1000 + .5f));
                             }
-                            if (off || pointJumpHoldAge > .4f) {
+                            // UNIFIED HANDOFF: a charge that fires on the same frame as a
+                            // landing used to hold SpidyVR on the ground for 400 ms (the
+                            // landing then felt late, at 0 m/s). A few frames is enough to
+                            // see a real takeoff; off still waits the original 400 ms.
+                            const float surfaceWait = values.unifiedHandoff ? .08f : .4f;
+                            if (off || pointJumpHoldAge > surfaceWait) {
                                 if (!off)
-                                    diag_log::write("point jump: still on the surface 400 ms after the launch "
-                                                    "(the game kept him there)");
+                                    diag_log::writef("point jump: still on the surface %.0f ms after the launch "
+                                                     "(the game kept him there)",
+                                                     surfaceWait * 1000.f);
                                 pointJumpHold = false;
                             }
                         }
@@ -3714,7 +3779,9 @@ DWORD WINAPI run(void*) {
                         // rest, so that flick was lost. It is still only taken in SpidyVR.
                         const bool kickWatch = swingKick && values.swingKickManual && !flatScreen &&
                                                !calibrationInput && legHoldOut.engaged && frame.hands[1].valid;
-                        const bool kickHere = kickWatch && hybridOwner.domain == hybrid_owner::Domain::vr;
+                        const bool kickHere = kickWatch && (hybridOwner.domain == hybrid_owner::Domain::vr ||
+                                                            (values.kickFinish &&
+                                                             hybridOwner.domain == hybrid_owner::Domain::anim));
                         bool flicked = kickFlick.update(frame.seconds, frame.hands[1].stickX,
                                                         frame.hands[1].stickY, kickWatch);
                         // A flick finished while the animation still had him (the stick past 0.8 on the very
@@ -3725,7 +3792,7 @@ DWORD WINAPI run(void*) {
                             flicked = false;
                         } else if (swingFlickHeld >= 0) {
                             swingFlickHeld += kickDt;
-                            if (!kickWatch || swingFlickHeld > kickHoldSeconds) {
+                            if (!kickWatch || swingFlickHeld > (values.kickFinish ? 1.2f : kickHoldSeconds)) {
                                 diag_log::writef("swing kick: flick in the animation, not taken (%.0f ms)",
                                                  swingFlickHeld * 1000.f);
                                 swingFlickHeld = -1;
@@ -3766,7 +3833,9 @@ DWORD WINAPI run(void*) {
                         // sideways flick does not break it) is logged and not taken.
                         const bool kickWatch = airKick && values.kicks && !flatScreen && !calibrationInput &&
                                                legHoldOut.engaged && frame.hands[1].valid && !groundStand;
-                        const bool kickHere = kickWatch && hybridOwner.domain == hybrid_owner::Domain::vr;
+                        const bool kickHere = kickWatch && (hybridOwner.domain == hybrid_owner::Domain::vr ||
+                                                            (values.kickFinish &&
+                                                             hybridOwner.domain == hybrid_owner::Domain::anim));
                         air_kick::Flick airFlick = airGestures.update(
                             frame.seconds, frame.hands[1].stickX, frame.hands[1].stickY, kickWatch);
                         const float airDt = std::isfinite(frame.seconds) ? std::clamp(frame.seconds, 0.f, .1f) : 0.f;
@@ -3777,15 +3846,19 @@ DWORD WINAPI run(void*) {
                             airFlick = {};
                         } else if (airFlickHeld.gesture != air_kick::Gesture::none) {
                             airFlickHeldAge += airDt;
-                            if (!kickWatch || airFlickHeldAge > kickHoldSeconds) {
+                            if (!kickWatch || airFlickHeldAge > (values.kickFinish ? 1.2f : kickHoldSeconds)) {
                                 diag_log::writef("air kick: gesture %s in the animation, not taken (%.0f ms)",
                                                  air_kick::gestureName(airFlickHeld.gesture), airFlickHeldAge * 1000.f);
                                 airFlickHeld = {};
                             } else if (kickHere) {
                                 if (airFlick.gesture == air_kick::Gesture::none)
                                     airFlick = airFlickHeld;
-                                diag_log::writef("air kick: gesture %s from the animation, taken in SpidyVR after %.0f ms",
-                                                 air_kick::gestureName(airFlickHeld.gesture), airFlickHeldAge * 1000.f);
+                                if (values.kickFinish && hybridOwner.domain == hybrid_owner::Domain::anim)
+                                    diag_log::writef("kick plays out: started in the animation (%s) after %.0f ms",
+                                                     air_kick::gestureName(airFlickHeld.gesture), airFlickHeldAge * 1000.f);
+                                else
+                                    diag_log::writef("air kick: gesture %s from the animation, taken in SpidyVR after %.0f ms",
+                                                     air_kick::gestureName(airFlickHeld.gesture), airFlickHeldAge * 1000.f);
                                 airFlickHeld = {};
                             }
                         }
@@ -4031,39 +4104,23 @@ DWORD WINAPI run(void*) {
                         const bool ssFresh = swingState.status && swingState.qpc &&
                                              static_cast<int64_t>(swingState.qpc) > now.QuadPart - frequency.QuadPart / 10;
                         const bool ssHybrid = values.animatedHybrid && values.animatedMoves;
-                        const char* blockedBy = nullptr;
-                        if (!swingSidestep)
-                            blockedBy = "no swing export";
-                        else if (!(viewing && gameplay && motion.active && !flatScreen && spiderMan &&
-                                   recentPresentation(lastNewImageMs, GetTickCount64())))
-                            blockedBy = "not in play";
-                        else if (phone.open() || gadgetWheel.open())
-                            blockedBy = "phone or wheel";
-                        else if (padLayer.latched())
-                            blockedBy = "pad layer";
-                        else if (calibrationInput)
-                            blockedBy = "calibration";
-                        else if (namedPress.claimed() & game_pad::NamedPress::controlA)
-                            blockedBy = "prompt";
-                        else if (motion.ventCrawl)
-                            blockedBy = "vent";
-                        else if (values.webLines && lineState.phase == 2 && lineState.onLine)
-                            blockedBy = "line";
-                        else if (ssFresh && swingState.wall == static_cast<uint32_t>(game_swing::Surface::floor))
-                            // Nov 13 session: all 8 such denials were in fights, the game's
-                            // ground cleared the same frame (a dodge's or a move's pose
-                            // reporting the floor-crawl flag; CrawlCameraGate) - the swing
-                            // would refuse the burst off the ground anyway. Named apart.
-                            blockedBy = "the game's floor-crawl flag (a vent, or a fight move's pose; off the game's ground)";
-                        else if (ssFresh && (swingState.wall == static_cast<uint32_t>(game_swing::Surface::game) ||
-                                             swingState.wall == static_cast<uint32_t>(game_swing::Surface::wall)))
-                            blockedBy = "on a wall or the game's crawl";
-                        else if (ssFresh && (swingState.takeoff || swingState.takeoffPhase))
-                            blockedBy = "takeoff";
-                        else if (pointJumpHold)
-                            blockedBy = "point jump takeoff";
-                        else if (ssFresh && (swingState.webs[0].attached || swingState.webs[1].attached))
-                            blockedBy = "a web held";
+                        const char* blockedBy = spidy::move_block::sidestep({
+                            .hasExport = static_cast<bool>(swingSidestep),
+                            .inPlay = viewing && gameplay && motion.active && !flatScreen && spiderMan &&
+                                      recentPresentation(lastNewImageMs, GetTickCount64()),
+                            .phoneOpen = phone.open(),
+                            .wheelOpen = gadgetWheel.open(),
+                            .padLatched = padLayer.latched(),
+                            .calibration = calibrationInput,
+                            .claimed = namedPress.claimed(),
+                            .vent = motion.ventCrawl,
+                            .onWebLine = values.webLines && lineState.phase == 2 && lineState.onLine,
+                            .fresh = ssFresh,
+                            .wall = swingState.wall,
+                            .takeoff = swingState.takeoff || swingState.takeoffPhase,
+                            .pointJumpHold = pointJumpHold,
+                            .webHeld = swingState.webs[0].attached || swingState.webs[1].attached,
+                        });
                         sidestep::Trigger::Input in;
                         in.seconds = frame.seconds;
                         in.stickValid = frame.hands[0].valid;
@@ -4149,39 +4206,26 @@ DWORD WINAPI run(void*) {
                         const bool gfFresh = swingState.status && swingState.qpc &&
                                              static_cast<int64_t>(swingState.qpc) > now.QuadPart - frequency.QuadPart / 10;
                         const bool gfHybrid = values.animatedHybrid && values.animatedMoves;
-                        const char* blockedBy = nullptr;
-                        if (!swingPointJump)
-                            blockedBy = "no swing export";
-                        else if (!values.realisticFlips && !values.controlledFlips && !values.flips)
-                            blockedBy = "no flip mode on (the spin is the flips')";
-                        else if (!(viewing && gameplay && motion.active && !flatScreen && spiderMan))
-                            blockedBy = "not in play";
-                        else if (phone.open() || gadgetWheel.open() || padLayer.latched() || calibrationInput)
-                            blockedBy = "phone, wheel, pad layer or calibration";
-                        else if (namedPress.claimed() & game_pad::NamedPress::controlA)
-                            blockedBy = "prompt";
-                        else if (motion.ventCrawl)
-                            blockedBy = "vent";
-                        else if (values.webLines && lineState.phase == 2 && lineState.onLine)
-                            blockedBy = "line";
-                        // The game's FLOOR crawl flag (the mover's 0x1) is also its crouch under anything low and shows
-                        // up in fights (DEVELOPMENT.md, the floor crawl): since Nov 18 1:09 PM ("Relax the floor-crawl
-                        // block") it no longer refuses a flip unless a duct's roof is confirmed over him (FloorCrawlRoof:
-                        // the headroom ray saw a roof within 1.5 m of the feet). A wall - Spidy's own or the game's wall
-                        // crawl - still refuses: the launch is straight up from a floor, off a wall it would drive him
-                        // into the wall the game holds him on.
-                        else if (gfFresh && swingState.wall == static_cast<uint32_t>(game_swing::Surface::floor) &&
-                                 floorRoof.duct())
-                            blockedBy = "the game's crawl in a duct (a roof over him)";
-                        else if (gfFresh && swingState.wall != 0 &&
-                                 swingState.wall != static_cast<uint32_t>(game_swing::Surface::floor))
-                            blockedBy = "on a wall or the game's wall crawl";
-                        else if (gfFresh && (swingState.takeoff || swingState.takeoffPhase))
-                            blockedBy = "takeoff";
-                        else if (pointJumpHold || sidestepHold || sidestepFired)
-                            blockedBy = "a point jump or sidestep under way";
-                        else if (gfFresh && (swingState.webs[0].attached || swingState.webs[1].attached))
-                            blockedBy = "a web held";
+                        const char* blockedBy = spidy::move_block::groundFlip({
+                            .hasExport = static_cast<bool>(swingPointJump),
+                            .inPlay = viewing && gameplay && motion.active && !flatScreen && spiderMan,
+                            .phoneOpen = phone.open(),
+                            .wheelOpen = gadgetWheel.open(),
+                            .padLatched = padLayer.latched(),
+                            .calibration = calibrationInput,
+                            .flipModeOn = values.realisticFlips || values.controlledFlips || values.flips,
+                            .claimed = namedPress.claimed(),
+                            .vent = motion.ventCrawl,
+                            .onWebLine = values.webLines && lineState.phase == 2 && lineState.onLine,
+                            .fresh = gfFresh,
+                            .wall = swingState.wall,
+                            .floorDuct = floorRoof.duct(),
+                            .takeoff = swingState.takeoff || swingState.takeoffPhase,
+                            .pointJumpHold = pointJumpHold,
+                            .sidestepHold = sidestepHold,
+                            .sidestepFired = sidestepFired,
+                            .webHeld = swingState.webs[0].attached || swingState.webs[1].attached,
+                        });
                         ground_flip::Trigger::Input in;
                         in.seconds = frame.seconds;
                         in.stickValid = frame.hands[1].valid;
@@ -4237,7 +4281,7 @@ DWORD WINAPI run(void*) {
                                     diag_log::write("ground flip: from the game's floor crawl flag (no duct roof)");
                             } else {
                                 ++groundFlipRefused;
-                                if (std::strcmp(how, "tap") == 0)
+                                if (std::strcmp(how, "tap") == 0 || std::strcmp(how, "held A") == 0)
                                     groundFlipTap.refused();
                                 else
                                     groundFlipTrigger.refused();
@@ -4269,7 +4313,15 @@ DWORD WINAPI run(void*) {
                             tin.rearSnap = hybrid_movement::modeOf(values.movementMode) == hybrid_movement::Mode::hybrid &&
                                            !values.headsetFirst;
                             tin.snapHeld = hybridStick.zone == hybrid_movement::Zone::held;
-                            const ground_flip::TapParams tp;
+                            tin.chord = pointChord.charging();
+                            // SIDE FLIPS ON A HELD A: only where ChargeJump holds the press (it waits and charges); COMBAT
+                            // RESPONSIVE in a fight and EARLY JUMP's running mode send the game's A at once (the tap stays).
+                            tin.holdOk = !(values.combatResponsive &&
+                                           (fightLately || moverTable == config.base + bridge::combatCamera)) &&
+                                         !(values.earlyJump == 2 && (nativeRun.held() ||
+                                                                      std::hypot(motion.walkRight, motion.walkForward) >= .5f));
+                            ground_flip::TapParams tp;
+                            tp.sideHold = values.sideFlipHold;
                             const auto tap = groundFlipTap.update(tin, tp);
                             frame.jump = tap.a;
                             if (tap.denied != ground_flip::Deny::none) {
@@ -4284,8 +4336,13 @@ DWORD WINAPI run(void*) {
                             if (tap.late)
                                 diag_log::writef("tap flip: A held past %.0f ms, the game's jump (late by that)",
                                                  tp.tapSeconds * 1000.f);
+                            if (tap.expired)
+                                diag_log::writef("tap flip: A held past %.0f ms, no side flip: the jump or the leap goes on",
+                                                 tp.holdMaxSeconds * 1000.f);
+                            if (tap.cancelLeap)
+                                chargeJump.consume(); // the held A was the flip's: no charged leap from it
                             if (tap.fire != ground_flip::Kind::none)
-                                fireFlip(tap.fire, "tap");
+                                fireFlip(tap.fire, tap.held ? "held A" : "tap");
                         }
                         if (rig.groundFlipsReleased() != groundFlipReleasedSeen) {
                             groundFlipReleasedSeen = rig.groundFlipsReleased();
@@ -4780,7 +4837,7 @@ DWORD WINAPI run(void*) {
                     // too, at once, as the grip cancel cuts it (the chord's Y never reaches the game, so the chord
                     // starts no zip of its own).
                     if (flipBreakHybrid && flipAir && hybridOwner.domain == hybrid_owner::Domain::anim &&
-                        (moveBreakLegs || moveBreakKick) && !groundStand) {
+                        (moveBreakLegs || (moveBreakKick && !values.kickFinish)) && !groundStand) {
                         const int64_t at = frame.predictedDisplayTime > 0
                                                ? frame.predictedDisplayTime
                                                : static_cast<int64_t>(GetTickCount64()) * 1'000'000ll;
@@ -4873,6 +4930,32 @@ DWORD WINAPI run(void*) {
                     // GROUND FLIP OFF (F2): off the ground by the swing's report, the game's own air or not.
                     rig.groundFlipOff(swingFresh && !swingState.grounded && !onLine &&
                                       swingState.wall == static_cast<uint32_t>(game_swing::Surface::none));
+                    // UNIFIED FEET LOCK mode 2: the air entry's offset bleeds toward the position lock (a shift of the
+                    // whole placement: eyes, hands, webs and body together, at most 2 m/s; the heading is never written).
+                    if (unifiedFeetBleed) {
+                        if (!(values.unifiedHandoff && values.unifiedFeetLock == unified_feet_lock::surfacesOnly &&
+                              hybridOwner.domain == hybrid_owner::Domain::vr)) {
+                            diag_log::writef("unified feet lock: the air bleed ended with %.2f m left (the switch back "
+                                             "or the setting)",
+                                             length(unifiedFeetPending));
+                            unifiedFeetBleed = false;
+                            unifiedFeetPending = {};
+                        } else {
+                            const Vec3 step = unified_feet_lock::bleedStep(
+                                unifiedFeetPending,
+                                unified_feet_lock::bleedRate(length(unifiedFeetPending), unifiedFeetBleedEta),
+                                frame.seconds);
+                            if (finite(step) && length(step) > 0.f) {
+                                rig.shiftOrigin(step);
+                                unifiedFeetPending += step;
+                            }
+                            if (length(unifiedFeetPending) < 1e-4f) {
+                                diag_log::write("unified feet lock: the air offset is bled onto the lock");
+                                unifiedFeetBleed = false;
+                                unifiedFeetPending = {};
+                            }
+                        }
+                    }
                     motion = rig.update(seated::raised(controller, seatRaise), feet,
                                         {camera[8], camera[9], camera[10]}, gameplay,
                                         swingState.owned ? Vec3{0, 1, 0} : heroUp, flipAir, hold,
@@ -5986,7 +6069,7 @@ DWORD WINAPI run(void*) {
                     // the SpidyVR tracking rig (whose yaw never sees the actor's
                     // R-stick turn). Built when the animation owns with ANIMATED ARMS.
                     arm_frame::ViewMap armView{};
-                    strikeRead = strikeUnderWay = false; // the strike read below says again this frame
+                    strikeRead = strikeUnderWay = diveKickFlying = false; // the strike read below says again this frame
                     if (frame.recentered)
                         ++armEpoch;
                     // M1: Level's R-stick turn (as in cutscenes with head tracking off)
@@ -7915,6 +7998,7 @@ DWORD WINAPI run(void*) {
                             const bool diving =
                                 strikes.phase == static_cast<uint32_t>(WebStrike::Phase::Flying) &&
                                 strikes.hand == static_cast<uint32_t>(WebStrike::diveHand);
+                            diveKickFlying = diving;
                             if (strikes.opened > strikesBefore && input.focused) {
                                 // AUTO: PUNCHES (beta3d, showtime_auto_punch, off by default; how often:
                                 // _every, _cooldown_ms): Showtime's camera out while SpidyVR's own manual
@@ -11395,6 +11479,18 @@ DWORD WINAPI run(void*) {
                                                : NAN;
                         // JUMP TO SPIDYVR: the midair animation's timer (0 stays to the landing).
                         hybridFrame.jumpHandoffNs = static_cast<int64_t>(values.jumpHandoffMs) * 1'000'000ll;
+                        // KICKS PLAY OUT: hold a mid-kick animation (air / swing kick, or a dive)
+                        // until it ends, or 1.2 s.
+                        {
+                            const bool liveBusy =
+                                diveKickFlying ||
+                                (airKickLive && airKickLive->state != 0) ||
+                                (swingKickLive && swingKickLive->state != 0) ||
+                                (moveBreakKick && values.kickFinish);
+                            hybridFrame.kickFinish = values.kickFinish;
+                            hybridFrame.kickBusy = values.kickFinish && liveBusy;
+                            hybridFrame.kickFinishCapNs = hybrid_owner::kickFinishCapNs;
+                        }
                         // LANDING BLEND-IN: the time to impact in SpidyVR's air, from the ground ray and his vertical speed.
                         {
                             landing_blend::Params lbp;
@@ -11425,6 +11521,7 @@ DWORD WINAPI run(void*) {
                             landingOut = landingTracker.update(lbi, lbp);
                             landingOutAt = frame.predictedDisplayTime;
                             hybridFrame.landEta = landingOut.predicting ? landingOut.tti : NAN;
+                            unifiedFeetBleedEta = hybridFrame.landEta;
                             // UNIFIED HANDOFF: predicted landing hands the body to the animation
                             // ~190 ms before touchdown, and mid-swing it bounced back in 16 ms
                             // (beta3w, t75u). The landing is the touchdown handoff.
@@ -11480,6 +11577,38 @@ DWORD WINAPI run(void*) {
                             rideSpeed = hybridSpeedH;
                             rideFighting = animState.fighting || animState.dodging;
                             rideOnWall = animState.wall != 0;
+                            // BEAM / PERCH: there is no dedicated beam state. A perch (pole,
+                            // ledge, zip point), parkour, a game wall crawl, or being off the
+                            // ground without the swing owning the air is the path beam walking
+                            // takes. Throttle a line so a test can show owner, yield and motion.
+                            {
+                                const auto st = head_probe::classify(animState);
+                                const bool offGround = swingFresh && !swingState.grounded;
+                                const bool swingAir =
+                                    swingFresh && swingState.owned && !swingState.grounded && swingState.wall == 0;
+                                const bool unusual = perchWatch.perched || st == head_probe::State::parkour ||
+                                                     motion.ventCrawl || animState.wall != 0 ||
+                                                     (offGround && !swingAir && !animState.webbed && !animState.zipping);
+                                if (unusual &&
+                                    (beamLogNs < 0 || frame.predictedDisplayTime - beamLogNs >= 250'000'000)) {
+                                    beamLogNs = frame.predictedDisplayTime;
+                                    const char* path = perchWatch.perched                           ? "perch"
+                                                       : st == head_probe::State::parkour           ? "parkour"
+                                                       : motion.ventCrawl                           ? "vent-crawl"
+                                                       : animState.wall == hybrid_owner::surfaceWall ? "wall"
+                                                       : animState.wall != 0                        ? "wall-crawl"
+                                                       : offGround                                  ? "ledge"
+                                                                                                   : "ground";
+                                    diag_log::writef(
+                                        "beam: %s, owner %s, yield %s, grounded %d wall %d perched %d, "
+                                        "%.1f m/s across, %+.1f up",
+                                        path,
+                                        hybridOwner.domain == hybrid_owner::Domain::vr ? "vr" : "anim",
+                                        animated_moves::yieldName(animState), animState.grounded ? 1 : 0,
+                                        animState.wall, perchWatch.perched ? 1 : 0, hybridSpeedH,
+                                        std::isfinite(hybridFrame.velY) ? hybridFrame.velY : 0.f);
+                                }
+                            }
                         }
                         // WEB LINE CANCEL (the owner, Nov 18: "make all web lines cancel into SpidyVR"): a web fired while
                         // the animation has him on the ground or a perch hands to SpidyVR this frame, unless the state is
@@ -11521,6 +11650,20 @@ DWORD WINAPI run(void*) {
                         legChordAirAnimLast = false;
                         if (hybridOn) {
                             hybridOwner.update(hybridFrame, handoffNs);
+                            if (values.kickFinish && hybridOwner.kickFinishWhy) {
+                                const float heldMs = hybridOwner.kickFinishHeldNs / 1e6f;
+                                if (hybridOwner.kickFinishWhy == 1) {
+                                    if (!kickFinishHoldLogged) {
+                                        kickFinishHoldLogged = true;
+                                        diag_log::writef("kick plays out: holding the animation (dive or kick busy)");
+                                    }
+                                } else if (hybridOwner.kickFinishWhy == 2)
+                                    diag_log::writef("kick plays out: ended after %.0f ms, anim->vr", heldMs);
+                                else if (hybridOwner.kickFinishWhy == 3)
+                                    diag_log::writef("kick plays out: cap after %.0f ms, anim->vr", heldMs);
+                                if (hybridOwner.kickFinishWhy != 1)
+                                    kickFinishHoldLogged = false;
+                            }
                             // MINIMUM STINT / RISING TOUCHDOWN (hybrid_owner.hpp): a landing held back, once a stint.
                             if (hybridOwner.landingsHeld != landingsHeldSeen) {
                                 landingsHeldSeen = hybridOwner.landingsHeld;
@@ -11548,6 +11691,39 @@ DWORD WINAPI run(void*) {
                                 }
                             }
                             if (hybridOwner.enterAnim) {
+                                // HANDSTAND LANDING TOUCHDOWN (beta4b): the catch machine ran before
+                                // sampleSwing, so a land often arrived with touchdown input 0. Re-feed
+                                // the real touchdown on this same frame when the owner swaps T→G.
+                                if (hybridOwner.lastEnterAnim == hybrid_owner::EnterAnim::land &&
+                                    values.handstand && values.realisticFlips && values.handstandLandTouch &&
+                                    !motion.handstand.touchdownNow && !motion.handstand.caughtNow &&
+                                    motion.handstand.state == handstand::State::off) {
+                                    rig.handstandJudgeLand(motion);
+                                    const auto& hs = motion.handstand;
+                                    diag_log::writef(
+                                        "handstand: landing touchdown judged on the owner swap (inverted "
+                                        "%.0f deg, window %.0f ms, grip %s, arms %s, palms %.2f m)",
+                                        hs.inverted, hs.windowAge >= 0.f ? hs.windowAge * 1000.f : 0.f,
+                                        hs.gripHeld ? "held" : "free", hs.armsUp ? "up" : "not up",
+                                        hs.palmGap);
+                                    if (hs.caughtNow)
+                                        diag_log::writef(
+                                            "handstand: catch at the touchdown (inverted %.0f deg, on the "
+                                            "owner swap%s%s)",
+                                            hs.inverted, hs.gripCarried ? ", grip carried" : "",
+                                            hs.gripCatch ? ", grip catch" : "");
+                                    else if (hs.touchdownNow && hs.refused != handstand::Refusal::none) {
+                                        char failed[200];
+                                        handstand::refusalList(hs.failed, failed, sizeof failed);
+                                        diag_log::writef(
+                                            "handstand: no catch at the touchdown: %s (inverted %.0f deg, "
+                                            "window %.0f ms, grip %s; every failing gate: %s; on the owner "
+                                            "swap)",
+                                            handstand::refusalName(hs.refused), hs.inverted,
+                                            values.handstandGraceAfterMs, hs.gripHeld ? "held" : "free",
+                                            failed);
+                                    }
+                                }
                                 // HANDSTAND: a landing handed to the animation with no touchdown judged
                                 // (22:24 playtest: 28 judged of 63) says which input kept it out.
                                 if (hybridOwner.lastEnterAnim == hybrid_owner::EnterAnim::land &&
@@ -11668,6 +11844,20 @@ DWORD WINAPI run(void*) {
                                                          animGap);
                                     worldYaw = headsetLook;
                                 }
+                                // UNIFIED HANDOFF: never adopt the animation head when there is no
+                                // shown view. That head can already be metres off (beta3x point jump
+                                // at 534.453: 4.17 m head probe, then 4.24 m shown teleport).
+                                if (values.unifiedHandoff && !yawFromShown && motion.active) {
+                                    const Vec3 tracked{(motion.eyes[0][12] + motion.eyes[1][12]) * .5f,
+                                                       (motion.eyes[0][13] + motion.eyes[1][13]) * .5f,
+                                                       (motion.eyes[0][14] + motion.eyes[1][14]) * .5f};
+                                    if (finite(tracked)) {
+                                        worldEyes = tracked;
+                                        eyesOk = true;
+                                    }
+                                    if (std::isfinite(headsetLook))
+                                        worldYaw = headsetLook;
+                                }
                                 float dPos = 0.f, dYaw = 0.f;
                                 if (eyesOk) {
                                     const Vec3 before =
@@ -11689,9 +11879,35 @@ DWORD WINAPI run(void*) {
                                 // is not baked into the VR stint. The eye blend covers the move.
                                 // UNIFIED HANDOFF: keep the shown eyes 1:1 (adoptEyes) instead; the
                                 // lock-to-feet step is what the blend used to hide.
-                                if (values.unifiedHandoff && validTrackedPose(frame.head) && eyesOk) {
+                                // UNIFIED FEET LOCK (unified_feet_lock.hpp, revision 35; the owner, Dec 4 t175u,
+                                // ported Dec 5 t78s561/t79u): 0 the beta4b pre-pose below; 1 the position lock at
+                                // every switch; 2 the lock where a surface is under him (the ground, a perch, a
+                                // wall), the pre-pose plus a bleed in the air.
+                                const int feetMode = values.unifiedHandoff ? unified_feet_lock::clampMode(values.unifiedFeetLock) : 0;
+                                const bool surfaceUnder = animState.grounded || animState.wall != 0;
+                                const bool unifiedLock = values.unifiedHandoff && unified_feet_lock::lockAtSwitch(feetMode, surfaceUnder);
+                                unifiedFeetBleed = false;
+                                unifiedFeetPending = {};
+                                if (values.unifiedHandoff && !unifiedLock && validTrackedPose(frame.head) && eyesOk) {
                                     rig.adoptEyes(worldEyes, worldYaw, frame.head);
                                     diag_log::write("unified handoff: G->T pre-pose, the shown eyes stay with the headset");
+                                    // LOGGING ONLY (no play change): where the rig floor sits against the actor's feet.
+                                    positionLockCheckNs = handoffNs + 1'000'000'000ll;
+                                    const Vec3 padFeet{body[12], body[13], body[14]};
+                                    const Vec3 pad = rig.offsetFromLock(padFeet, frame.head);
+                                    if (finite(pad)) {
+                                        diag_log::writef("unified feet lock (logging only): %s switch, mode %d, %s: the rig "
+                                                         "floor is %.2f m across and %+.2f m high of the actor's feet%s",
+                                                         hybrid_owner::enterVrName(hybridOwner.lastEnterVr), feetMode,
+                                                         surfaceUnder ? "a surface under him" : "in the air",
+                                                         std::hypot(pad.x, pad.z), pad.y,
+                                                         unified_feet_lock::bleedAtSwitch(feetMode, surfaceUnder)
+                                                             ? ", bleeding it away in the air" : "");
+                                        if (unified_feet_lock::bleedAtSwitch(feetMode, surfaceUnder)) {
+                                            unifiedFeetBleed = true;
+                                            unifiedFeetPending = pad;
+                                        }
+                                    }
                                 } else if (validTrackedPose(frame.head)) {
                                     const Vec3 lockFeet{body[12], body[13], body[14]};
                                     if (finite(lockFeet)) {
@@ -11717,6 +11933,18 @@ DWORD WINAPI run(void*) {
                                         int easeMs = hybrid_owner::viewEaseMs(
                                             hybridOwner.lastEnterVr, values.punchViewEaseMs, values.airViewEaseMs,
                                             values.takeoverViewEase);
+                                        // UNIFIED FEET LOCK: every lock keeps the view 1:1 on the swap frame and eases onto
+                                        // the lock (a classic ease of 0 would snap it), at most 2 m/s, with no punch hold.
+                                        if (unifiedLock) {
+                                            easeMs = unified_feet_lock::easeMs(easeMs, values.airViewEaseMs,
+                                                                               values.punchViewEaseMs);
+                                            diag_log::writef("unified feet lock (logging only): %s switch, mode %d, %s: "
+                                                             "locked to the actor's feet, the view eased over %d ms",
+                                                             hybrid_owner::enterVrName(hybridOwner.lastEnterVr), feetMode,
+                                                             surfaceUnder ? "a surface under him" : "in the air", easeMs);
+                                        }
+                                        const int glideCmS = unifiedLock ? unified_feet_lock::glideCmS(values.handoffGlideCmS)
+                                                                         : values.handoffGlideCmS;
                                         const auto why = hybridOwner.lastEnterVr;
                                         const char* easeName = why == hybrid_owner::EnterVr::punch  ? "punch"
                                                                : why == hybrid_owner::EnterVr::timed ? "jump handoff"
@@ -11736,7 +11964,7 @@ DWORD WINAPI run(void*) {
                                         const float heightFade = static_cast<float>(values.headHeightFadeMs) * .001f;
                                         // PUNCH CAMERA LOCK (punch_camera_lock_ms): a punch on the ground holds the view
                                         // first; the landing back in the animation usually comes inside the hold.
-                                        const float punchHold = why == hybrid_owner::EnterVr::punch && animState.grounded
+                                        const float punchHold = !unifiedLock && why == hybrid_owner::EnterVr::punch && animState.grounded
                                                                     ? static_cast<float>(values.punchCameraLockMs) * .001f
                                                                     : 0.f;
                                         if (easeMs > 0 && eyesOk &&
@@ -11763,12 +11991,12 @@ DWORD WINAPI run(void*) {
                                                                                        : hybrid_handoff::peakEaseOut;
                                             const bool splitNow = rig.viewEase().heightSeconds() > 0;
                                             const int levelMs = hybrid_handoff::glideMs(
-                                                rig.viewEase().startOffset(), easeMs, values.handoffGlideCmS,
+                                                rig.viewEase().startOffset(), easeMs, glideCmS,
                                                 values.handoffGlideMaxMs, peak);
                                             const int fadeMs = static_cast<int>(heightFade * 1000.f + .5f);
                                             const int heightMs =
                                                 splitNow ? hybrid_handoff::glideMs(std::abs(rig.viewEase().startHeight()),
-                                                                                   fadeMs, values.handoffGlideCmS,
+                                                                                   fadeMs, glideCmS,
                                                                                    values.handoffGlideMaxMs, peak)
                                                          : fadeMs;
                                             if ((levelMs > easeMs || heightMs > fadeMs) &&
@@ -11848,8 +12076,9 @@ DWORD WINAPI run(void*) {
                                 hybridBlend.fromYaw = worldYaw;
                                 hybridBlend.fromValid = eyesOk;
                                 if (values.unifiedHandoff) {
-                                    hybridBlend.durNs = 0;
-                                    hybridBlend.angleNs = 0;
+                                    // durNs 0 still means the default 180 ms blend (blendDoneFor).
+                                    hybridBlend.durNs = hybrid_handoff::noBlendNs;
+                                    hybridBlend.angleNs = hybrid_handoff::noBlendNs;
                                     hybridBlend.placed = true;
                                     hybridBlend.posFollowsEase = false;
                                     unifiedHoldTracked = true;
@@ -12165,8 +12394,8 @@ DWORD WINAPI run(void*) {
                                     hybridBlend.fromValid = true;
                                 }
                                 if (values.unifiedHandoff) {
-                                    hybridBlend.durNs = 0;
-                                    hybridBlend.angleNs = 0;
+                                    hybridBlend.durNs = hybrid_handoff::noBlendNs;
+                                    hybridBlend.angleNs = hybrid_handoff::noBlendNs;
                                     hybridBlend.placed = true;
                                     unifiedHoldTracked = true;
                                     unifiedHoldStartNs = frame.predictedDisplayTime;
@@ -12345,6 +12574,15 @@ DWORD WINAPI run(void*) {
                             diag_log::writef("position lock: residual %.2f m %s",
                                              rig.residualAcross(frame.head, feetNow),
                                              hybridOwner.enterAnim ? "at VR->anim" : "1 s into VR");
+                            if (values.unifiedHandoff) {
+                                const Vec3 o = rig.offsetFromLock(feetNow, frame.head);
+                                if (finite(o))
+                                    diag_log::writef("unified feet lock (logging only): %s the rig floor is %.2f m across "
+                                                     "and %+.2f m high of the actor's feet (mode %d)",
+                                                     hybridOwner.enterAnim ? "at VR->anim" : "1 s into VR",
+                                                     std::hypot(o.x, o.z), o.y,
+                                                     unified_feet_lock::clampMode(values.unifiedFeetLock));
+                            }
                             positionLockCheckNs = -1;
                         }
                         hybridZipPress = false;
@@ -13400,9 +13638,13 @@ DWORD WINAPI run(void*) {
                     // head (anchored 2 Full / 4 Level), resolved on the render thread
                     // like finishers (stereo_probe::resolveScene → game_fp::frame).
                     // animHeadMode is the user choice (Full may include air pitch/roll).
+                    // UNIFIED HANDOFF: the shown eyes stay 1:1 with the headset for the
+                    // whole animation stint, not only the 200 ms hold. Releasing onto
+                    // the animation head after the hold (beta3x) left the body metres
+                    // off, and the next G->T adopted that gap as a teleport.
                     const bool headFollowEyes =
                         animHeadFollowNow && animHeadMode != animated_moves::HeadFollow::off && !flatScreen &&
-                        !unifiedHoldTracked;
+                        !unifiedHoldTracked && !values.unifiedHandoff;
                     const int64_t eyeBlendNow =
                         frame.predictedDisplayTime > 0
                             ? frame.predictedDisplayTime
@@ -14215,7 +14457,7 @@ DWORD WINAPI run(void*) {
                         if (values.unifiedHandoff) {
                             viewSmooth.reset();
                             if (vs.measured && !vf.playerCut && vs.metres < unified_handoff::teleportM && vf.ok &&
-                                unifiedHoldTracked) {
+                                unifiedHoldTracked && !(values.unifiedFeetLock != 0 && rig.viewEase().active())) {
                                 const Vec3 hold = unified_handoff::continuityShown(vf.shown.position, vs.pos);
                                 const Vec3 shift = hold - vf.shown.position;
                                 if (finite(shift) && length(shift) > 1e-4f) {

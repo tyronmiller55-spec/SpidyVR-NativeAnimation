@@ -1210,7 +1210,6 @@ Values sanitized(Values v) {
                              &Values::cameraBobSidePct})
         v.*pct = std::clamp(v.*pct, 0, 100);
     v.cameraHeadAngleDeg = std::clamp(v.cameraHeadAngleDeg, -camera_motion::maxHeadAngle, camera_motion::maxHeadAngle);
-    v.legDoubleTapMs = std::clamp(v.legDoubleTapMs, 150, 600);
     v.pointJumpTrigger = std::clamp(v.pointJumpTrigger, 0, 1);
     v.punchViewEaseMs = std::clamp(v.punchViewEaseMs, 0, 1000);
     v.moveHapticsPct = std::clamp(v.moveHapticsPct, 0, 200);
@@ -1341,6 +1340,7 @@ Values sanitized(Values v) {
     v.smoothViewHandoffSpeedCmS = std::clamp(v.smoothViewHandoffSpeedCmS, 20, 1000);
     v.smoothViewCapMm = std::clamp(v.smoothViewCapMm, 5, 200);
     v.smoothViewCapCdeg = std::clamp(v.smoothViewCapCdeg, 25, 1000);
+    v.unifiedFeetLock = std::clamp(v.unifiedFeetLock, 0, 2);
     v.handoffEaseCurve = std::clamp(v.handoffEaseCurve, 0, 1);
     v.handoffGlideCmS = std::clamp(v.handoffGlideCmS, 0, 1000);
     v.handoffGlideMaxMs = std::clamp(v.handoffGlideMaxMs, 150, 2000);
@@ -3204,7 +3204,6 @@ constexpr TabOnly tabOnly[] = {
     {"leg_stiffness_pct", nullptr, &Values::legStiffnessPct},
     {"leg_damping_pct", nullptr, &Values::legDampingPct},
     {"leg_coupling_pct", nullptr, &Values::legCouplingPct},
-    {"leg_double_tap_ms", nullptr, &Values::legDoubleTapMs},
     {"punch_view_ease_ms", nullptr, &Values::punchViewEaseMs},
     {"move_haptics_pct", nullptr, &Values::moveHapticsPct},
     {"view_yaw_source", nullptr, &Values::viewYawSource},
@@ -3251,6 +3250,7 @@ constexpr TabOnly tabOnly[] = {
     {"leg_reach_spread", &Values::legReachSpread, nullptr},
     {"air_poses", &Values::airPoses, nullptr},
     {"directional_flips", &Values::directionalFlips, nullptr},
+    {"side_flip_hold", &Values::sideFlipHold, nullptr},
     {"air_fists", &Values::airFists, nullptr},
     {"comfort_vignette", nullptr, &Values::comfortVignette},
     {"animated_web_grip", &Values::animatedWebGrip, nullptr},
@@ -3375,6 +3375,8 @@ constexpr TabOnly tabOnly[] = {
     {"handstand_sticky", &Values::handstandSticky, nullptr},
     {"handstand_sticky_grace_ms", nullptr, &Values::handstandStickyGraceMs},
     {"handstand_grip_hold", &Values::handstandGripHold, nullptr},
+    {"handstand_land_touch", &Values::handstandLandTouch, nullptr},
+    {"handstand_catch_loose", &Values::handstandCatchLoose, nullptr},
     {"swing_line_full_length", &Values::swingLineFullLength, nullptr},
     {"handoff_head_first", &Values::handoffHeadFirst, nullptr},
     {"landing_view_snap", &Values::landingViewSnap, nullptr},
@@ -3432,11 +3434,14 @@ constexpr TabOnly tabOnly[] = {
     {"smooth_view_cap_mm", nullptr, &Values::smoothViewCapMm},
     {"smooth_view_cap_cdeg", nullptr, &Values::smoothViewCapCdeg},
     {"unified_handoff", &Values::unifiedHandoff, nullptr},
+    {"unified_feet_lock", nullptr, &Values::unifiedFeetLock},
+    {"turn_off_asw", &Values::turnOffAsw, nullptr},
     {"swing_rope_weight_pct", nullptr, &Values::swingRopeWeightPct},
     {"swing_rope_drag_pct", nullptr, &Values::swingRopeDragPct},
     {"kick_lunge", &Values::kickLunge, nullptr},
     {"kick_lunge_reach_cm", nullptr, &Values::kickLungeReachCm},
     {"kick_feel", &Values::kickFeel, nullptr},
+    {"kick_finish", &Values::kickFinish, nullptr},
     {"swing_rope_stable", &Values::swingRopeStable, nullptr},
     {"swing_rope_load_taut", &Values::swingRopeLoadTaut, nullptr},
     {"web_wrap_keep", &Values::webWrapKeep, nullptr},
@@ -3565,6 +3570,15 @@ Values withMovementDefaults(Values v, std::string_view text) {
     int seen = 0;
     // The beta3 SHOWTIME AUTO: FINISHERS AND STRIKES key (one switch for both; split in beta3b): a saved 0.
     bool finisherStrikeOff = false;
+    // Keys already in the file: 0.8.7-na-beta3y/aa used revisions 30/31 for turn_off_asw,
+    // side_flip_hold and unified_feet_lock, while 0.8.8-na-beta4b used 30/31/32 for the
+    // handstand and kick toggles. A 0.8.7 ini with seen 30 or 31 must still get the
+    // beta4b defaults, and must keep the 0.8.7 choices already written.
+    bool hasTurnOffAsw = false, hasSideFlipHold = false, hasUnifiedFeetLock = false;
+    bool hasHandstandLandTouch = false, hasHandstandCatchLoose = false, hasKickFinish = false;
+    const auto starts = [](std::string_view line, std::string_view prefix) {
+        return line.size() >= prefix.size() && line.substr(0, prefix.size()) == prefix;
+    };
     while (!text.empty()) {
         const size_t end = text.find('\n');
         std::string_view line = text.substr(0, end);
@@ -3573,6 +3587,18 @@ Values withMovementDefaults(Values v, std::string_view text) {
             line.remove_suffix(1);
         if (line == "showtime_auto_finisher_strike=0")
             finisherStrikeOff = true;
+        if (starts(line, "turn_off_asw="))
+            hasTurnOffAsw = true;
+        if (starts(line, "side_flip_hold="))
+            hasSideFlipHold = true;
+        if (starts(line, "unified_feet_lock="))
+            hasUnifiedFeetLock = true;
+        if (starts(line, "handstand_land_touch="))
+            hasHandstandLandTouch = true;
+        if (starts(line, "handstand_catch_loose="))
+            hasHandstandCatchLoose = true;
+        if (starts(line, "kick_finish="))
+            hasKickFinish = true;
         constexpr std::string_view key = "movement_defaults=";
         if (line.substr(0, key.size()) != key)
             continue;
@@ -3854,6 +3880,49 @@ Values withMovementDefaults(Values v, std::string_view text) {
         // glide / comfort-cap stack).
         v.unifiedHandoff = true;
         // BETA3S MIGRATION END
+    }
+    // 0.8.7-na-beta3y/aa stamped 30/31 for different keys. If those keys are already
+    // in the file and the beta4b keys are not, still apply revisions 30-32.
+    const bool from087aa = (seen == 30 || seen == 31) &&
+                          (hasTurnOffAsw || hasSideFlipHold || hasUnifiedFeetLock) && !hasHandstandLandTouch;
+    if (seen < 30 || (from087aa && !hasHandstandLandTouch)) {
+        // Revision 30 (0.8.8-na-beta4b; the owner, Nov 29 t77s540 / t77s544): HANDSTAND LANDING
+        // TOUCHDOWN comes on once (a new key); a 0 chosen after this revision stays. Off equals
+        // beta4a (the catch machine is not re-fed on the owner swap).
+        v.handstandLandTouch = true;
+    }
+    if (seen < 31 || (from087aa && !hasHandstandCatchLoose)) {
+        // Revision 31 (0.8.8-na-beta4b; the owner, Nov 29 t77s540 / t77s544): EASIER
+        // HANDSTAND CATCH comes on once (a new key); a 0 chosen after this revision stays.
+        // Off equals beta4a (60 deg, 10 cm, the slider's window, grip-hold as it was).
+        v.handstandCatchLoose = true;
+    }
+    if (seen < 32 || (from087aa && !hasKickFinish)) {
+        // Revision 32 (0.8.8-na-beta4b; the owner, Nov 29 t77s540 / t77s544): KICKS PLAY OUT
+        // comes on once (a new key); a 0 chosen after this revision stays. Off equals
+        // beta4a (a mid-kick animation can still be handed to SpidyVR at once).
+        v.kickFinish = true;
+    }
+    if (seen < 33 && !(from087aa && hasTurnOffAsw)) {
+        // Revision 33 (0.8.8-na-beta4.5; the owner, Dec 4 t168u, ported Dec 5 t78s561/t79u):
+        // TURN OFF ASW (QUEST LINK) comes on once (a new key); a 0 chosen after this revision
+        // stays. A 0.8.7-na-beta3y/aa file that already wrote the key keeps that choice.
+        // Off equals beta4b (the ASW advice only).
+        v.turnOffAsw = true;
+    }
+    if (seen < 34 && !(from087aa && hasSideFlipHold)) {
+        // Revision 34 (0.8.8-na-beta4.5; the owner, Dec 4 t172s1080, ported Dec 5 t78s561/t79u):
+        // SIDE FLIPS ON A HELD A comes on once (a new key); a 0 chosen after this revision stays.
+        // A 0.8.7-na-beta3aa file that already wrote the key keeps that choice. Off equals beta4b
+        // (the side flip is the A tap).
+        v.sideFlipHold = true;
+    }
+    if (seen < 35 && !(from087aa && hasUnifiedFeetLock)) {
+        // Revision 35 (0.8.8-na-beta4.5; the owner, Dec 4 t175u, ported Dec 5 t78s561/t79u):
+        // UNIFIED FEET LOCK comes on once as EVERY SWITCH (a new key); a 0 or 2 chosen after this
+        // revision stays. A 0.8.7-na-beta3aa file that already wrote the key keeps that choice.
+        // 0 equals beta4b (the tracking floor stays on the shown eyes).
+        v.unifiedFeetLock = 1;
     }
     v.movementDefaults = movementDefaultsRevision;
     return sanitized(v);

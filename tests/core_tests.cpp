@@ -798,6 +798,10 @@ int main() {
         check(metaRuntime("Oculus") && metaRuntime("Meta Quest Link") && !metaRuntime("VirtualDesktopXR") &&
                   !metaRuntime(nullptr),
               "Meta's runtime by name");
+        check(metaRuntime("oculus") && metaRuntime("meta") &&
+                  metaRuntime("SteamVR", "C:\\Program Files\\Oculus\\runtime.json") &&
+                  !metaRuntime("SteamVR") && !metaRuntime("Virtual Desktop"),
+              "Meta's runtime, any case, name or manifest (same as asw_off.looks_meta)");
         Renew renew;
         check(!renew.due(0) && !renew.due(19.9), "not before 20 s");
         check(renew.due(20.1) && !renew.due(21) && !renew.due(50), "once at 20 s");
@@ -25535,7 +25539,7 @@ int main() {
                   "the movement defaults overrode a choice made after them");
             check(withMovementDefaults(withTabOnly({}, ""), "").runCurve,
                   "no file: not the movement defaults");
-            check(tabOnlyText(migrated).find("movement_defaults=29\n") != std::string::npos,
+            check(tabOnlyText(migrated).find("movement_defaults=35\n") != std::string::npos,
                   "the migration is not remembered");
         }
         {
@@ -26089,7 +26093,7 @@ int main() {
                   "camera_stabilization=0\ncamera_vertical_ms=0\ncamera_horizontal_ms=0\ncamera_angle_ms=0\n"
                   "camera_light_vertical_ms=75\ncamera_light_horizontal_ms=50\ncamera_light_angle_ms=75\n"
                   "camera_heavy_vertical_ms=200\ncamera_heavy_horizontal_ms=150\ncamera_heavy_angle_ms=200\n"
-                  "spherical_aim=1\nleg_control=0\nleg_stiffness_pct=100\nleg_damping_pct=100\nleg_coupling_pct=50\nleg_double_tap_ms=300\npunch_view_ease_ms=250\nmove_haptics_pct=100\nview_yaw_source=1\nsound_trace=0\njump_handoff_ms=250\nair_view_ease_ms=200\nanim_yaw_sway_pct=20\nturn_in_place_deg=35\npassive_legs_pct=60\npassive_coupling_pct=15\nmovement_mode=0\nrear_snap_turn_ms=200\nanimated_torso_twist=80\nanim_forearm_fallback_deg=60\ncamera_steady_vertical_ms=200\ncamera_steady_horizontal_ms=200\ncamera_steady_angle_ms=200\ncamera_horizon_level_pct=0\ncamera_vr_stabilization=1\nswing_kick_manual=1\nswing_kick_auto=1\nleg_hold_everywhere=0\nswing_kick_grunt=0\nwall_brake=1\ngrip_fling=1\ngrip_stop_pct=200\ngrip_fling_gain_pct=130\ngrip_fling_max=9\nhand_grab=1\nhand_grab_force=1200\nenemy_hold_cost=1\nhand_grab_class_rules=1\nkicks=1\nkick_gaze_cone_deg=40\nkick_spin_pct=30\nground_kicks=1\nenemy_joints=0\nenemy_limb_zones=0\nphysical_tethers=1\ntether_particles=24\ntether_substeps=8\nleg_air_crouch=1\nleg_reach_spread=1\nair_poses=1\ndirectional_flips=1\nair_fists=1\ncomfort_vignette=0\nanimated_web_grip=1\nanimated_punch_fists=1\nweb_hold_in_hand=1\n"
+                  "spherical_aim=1\nleg_control=0\nleg_stiffness_pct=100\nleg_damping_pct=100\nleg_coupling_pct=50\npunch_view_ease_ms=250\nmove_haptics_pct=100\nview_yaw_source=1\nsound_trace=0\njump_handoff_ms=250\nair_view_ease_ms=200\nanim_yaw_sway_pct=20\nturn_in_place_deg=35\npassive_legs_pct=60\npassive_coupling_pct=15\nmovement_mode=0\nrear_snap_turn_ms=200\nanimated_torso_twist=80\nanim_forearm_fallback_deg=60\ncamera_steady_vertical_ms=200\ncamera_steady_horizontal_ms=200\ncamera_steady_angle_ms=200\ncamera_horizon_level_pct=0\ncamera_vr_stabilization=1\nswing_kick_manual=1\nswing_kick_auto=1\nleg_hold_everywhere=0\nswing_kick_grunt=0\nwall_brake=1\ngrip_fling=1\ngrip_stop_pct=200\ngrip_fling_gain_pct=130\ngrip_fling_max=9\nhand_grab=1\nhand_grab_force=1200\nenemy_hold_cost=1\nhand_grab_class_rules=1\nkicks=1\nkick_gaze_cone_deg=40\nkick_spin_pct=30\nground_kicks=1\nenemy_joints=0\nenemy_limb_zones=0\nphysical_tethers=1\ntether_particles=24\ntether_substeps=8\nleg_air_crouch=1\nleg_reach_spread=1\nair_poses=1\ndirectional_flips=1\nside_flip_hold=1\nair_fists=1\ncomfort_vignette=0\nanimated_web_grip=1\nanimated_punch_fists=1\nweb_hold_in_hand=1\n"
                   "camera_pitch_pct=100\ncamera_roll_pct=100\ncamera_bob_vertical_pct=100\ncamera_bob_side_pct=100\n"
                   "camera_head_angle_deg=0\n"
                   "sidestep=1\nsidestep_distance_cm=200\nsidestep_ms=180\nsidestep_cooldown_ms=300\n"
@@ -26149,7 +26153,7 @@ int main() {
                   "marker_switch_hold_ms=150\n"
                   "air_dodge=1\nair_dodge_speed=9\nair_dodge_chord_ms=50\nair_dodge_cooldown_ms=500\n"
                   "showtime_ray_fan=1\nshowtime_speed_lead_pct=60\n"
-                  "handstand_sticky=1\nhandstand_sticky_grace_ms=400\nhandstand_grip_hold=1\n"
+                  "handstand_sticky=1\nhandstand_sticky_grace_ms=400\nhandstand_grip_hold=1\nhandstand_land_touch=1\nhandstand_catch_loose=1\n"
                   "swing_line_full_length=1\n"
                   "handoff_head_first=1\n"
                   "landing_view_snap=1\n"
@@ -26207,11 +26211,13 @@ int main() {
                   "smooth_view_cap_mm=20\n"
                   "smooth_view_cap_cdeg=100\n"
                   "unified_handoff=1\n"
+                  "unified_feet_lock=1\n"
+                  "turn_off_asw=1\n"
                   "swing_rope_weight_pct=100\n"
                   "swing_rope_drag_pct=100\n"
                   "kick_lunge=1\n"
                   "kick_lunge_reach_cm=250\n"
-                  "kick_feel=1\n"
+                  "kick_feel=1\nkick_finish=1\n"
                   "swing_rope_stable=1\n"
                   "swing_rope_load_taut=1\n"
                   "web_wrap_keep=1\n"
@@ -26242,7 +26248,7 @@ int main() {
                   "crime_best=0\n"
                   "crime_best_stops=0\n"
                   "log_level=1\n"
-                  "movement_defaults=29\n",
+                  "movement_defaults=35\n",
               "the defaults' text");
         Values changed = defaults;
         changed.recordingFov = 140;
@@ -33061,23 +33067,20 @@ int main() {
     test("LEG CONTROL settings: off by default, an advanced row under CONTROLLED FLIPS, ini keys", [] {
         using namespace vr_settings;
         Values v;
-        check(!v.legControl && v.legStiffnessPct == 100 && v.legDampingPct == 100 && v.legCouplingPct == 50 &&
-                  v.legDoubleTapMs == 300,
+        check(!v.legControl && v.legStiffnessPct == 100 && v.legDampingPct == 100 && v.legCouplingPct == 50,
               "defaults");
         Values wild;
         wild.legStiffnessPct = 900;
         wild.legDampingPct = -3;
         wild.legCouplingPct = 400;
-        wild.legDoubleTapMs = 5;
         const Values clean = sanitized(wild);
-        check(clean.legStiffnessPct == 200 && clean.legDampingPct == 25 && clean.legCouplingPct == 100 &&
-                  clean.legDoubleTapMs == 150,
+        check(clean.legStiffnessPct == 200 && clean.legDampingPct == 25 && clean.legCouplingPct == 100,
               "ranges");
         const auto read = withTabOnly({}, "leg_control=1\nleg_stiffness_pct=50\nleg_damping_pct=150\n"
                                           "leg_coupling_pct=75\nleg_double_tap_ms=400\n");
         check(read.legControl && read.legStiffnessPct == 50 && read.legDampingPct == 150 &&
-                  read.legCouplingPct == 75 && read.legDoubleTapMs == 400,
-              "ini keys");
+                  read.legCouplingPct == 75,
+              "ini keys; an old leg_double_tap_ms line is ignored");
         const Row* row = rowFor(Item::legControl);
         check(row && std::strcmp(row->title, "LEG CONTROL (ADVANCED)") == 0 && row->choices.empty(), "the row");
         check(rowFor(Item::legStiffness) && rowFor(Item::legDamping) && rowFor(Item::legCoupling) &&
@@ -34407,6 +34410,7 @@ int main() {
         check(offExit(true, 20) == Exit::stepDown, "sticky: 0.2 s off the floor steps down");
         // The entry from the settings: 5 cm easier, held 0.08 s, the grace 0.4 s; off, as before. Arms up stays.
         vr_settings::Values v;
+        v.handstandCatchLoose = false;
         const auto on = paramsOf(v);
         check(on.sticky && std::abs(on.armsOverHead - .05f) < 1e-6f && std::abs(on.armsHoldSeconds - .08f) < 1e-6f &&
                   std::abs(on.trackingGrace - .4f) < 1e-6f && std::abs(on.armsBelowHead - .2f) < 1e-6f,
